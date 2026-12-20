@@ -1477,7 +1477,7 @@ textarea:focus {
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr;
-  margin-top: 20px;
+  margin-top: 12px;
 }
 
 .kiosk-leader-col-last_month .kiosk-leader-head {
@@ -1517,14 +1517,14 @@ textarea:focus {
 }
 
 .kiosk .kiosk-leader-row {
-  gap: 20px;
-  padding: 16px 8px;
+  gap: 18px;
+  padding: 10px 8px;
 }
 
 .kiosk .kiosk-leader-row .rank-badge {
-  width: 68px;
-  height: 68px;
-  font-size: 1.65rem;
+  width: 52px;
+  height: 52px;
+  font-size: 1.4rem;
 }
 
 .kiosk-leader-row:last-child {
@@ -1542,12 +1542,11 @@ textarea:focus {
 
 .kiosk .kiosk-leader-name {
   min-width: 0;
-  font-size: 2.5rem;
+  font-size: 1.95rem;
   line-height: 1.15;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Phone last-4 shown only when two members share a name. */
@@ -1558,7 +1557,7 @@ textarea:focus {
 }
 
 .kiosk .kiosk-leader-disambig {
-  font-size: 1.35rem;
+  font-size: 1.2rem;
 }
 
 .kiosk-leader-score {
@@ -1569,7 +1568,7 @@ textarea:focus {
 }
 
 .kiosk .kiosk-leader-score {
-  font-size: 2.6rem;
+  font-size: 2.05rem;
 }
 
 .kiosk-qr {

@@ -431,7 +431,7 @@ export default function KioskDashboard({ publicHome = false }) {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
   const timeStr = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  const wallRows = (prizeGiving ? lastMonth : monthly).slice(0, 5);
+  const wallRows = (prizeGiving ? lastMonth : monthly).slice(0, TOP_N);
   const changeCategory = (direction) => {
     setCatIndex((i) => (i + direction + CATEGORIES.length) % CATEGORIES.length);
   };
