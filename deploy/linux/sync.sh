@@ -175,7 +175,8 @@ REMOTE_ARGS="$(printf '%q ' \
   "${SMS_PROVIDER:-}" \
   "${SMS_API_KEY:-}" \
   "${SMS_SENDER_ID:-}" \
-  "${DOMAIN:-}")"
+  "${DOMAIN:-}" \
+  "${CLOUDFLARE_TUNNEL_TOKEN:-}")"
 
 if ! ssh_pipe "$ENV_TMP" "bash -s -- ${REMOTE_ARGS}"; then
   echo "[ERROR] Failed to configure remote .env - SSH error or sed failure." >&2
@@ -224,9 +225,12 @@ for _ in $(seq 1 15); do
 done
 
 echo ""
+if [[ -n "${DOMAIN:-}" ]]; then
+  echo "[OK] Custom URL: https://${DOMAIN}/"
+fi
 if [[ -n "$QUICK_URL" ]]; then
-  echo "[OK] App: $QUICK_URL"
-  echo "[INFO] This URL is random and changes whenever the tunnel restarts."
+  echo "[OK] Quick URL:  $QUICK_URL"
+  echo "[INFO] The quick URL is random and changes whenever the tunnel restarts."
   echo "[INFO] Telegram uses long-polling, so OTP works regardless of the URL."
 else
   echo "[WARN] Quick tunnel URL not ready yet. Check:"

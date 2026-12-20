@@ -28,9 +28,14 @@ KEY_FILE="${HOME}/.ssh/${KEY_NAME}"
 PUB_FILE="${HOME}/.ssh/${KEY_NAME}.pub"
 
 # ---- App config ----
-# Your public domain (e.g. surau.example.com). Used for CORS + shown after deploy.
-# Leave blank if you only use the droplet IP.
+# Your public domain. Used for CORS + PUBLIC_URL + shown after deploy.
+# Leave blank if you only use the random trycloudflare.com URL.
 DOMAIN=""
+
+# Optional named Cloudflare Tunnel token (Zero Trust -> Networks -> Tunnels).
+# When set, sync.sh runs a named `tunnel` container alongside `quicktunnel`
+# so both your custom DOMAIN and the *.trycloudflare.com URL stay active.
+CLOUDFLARE_TUNNEL_TOKEN=""
 
 # Where backup.sh --pull saves dumps on your machine.
 # Leave blank to use the default: $HOME/pemuda-surau-backups

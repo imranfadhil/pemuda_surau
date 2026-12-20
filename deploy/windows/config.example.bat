@@ -29,9 +29,14 @@ set KEY_FILE=%USERPROFILE%\.ssh\%KEY_NAME%
 set PUB_FILE=%USERPROFILE%\.ssh\%KEY_NAME%.pub
 
 REM ---- App config ----
-REM Your public domain (e.g. surau.example.com). Used for CORS + shown after deploy.
-REM Leave blank if you only use the droplet IP.
+REM Your public domain. Used for CORS + PUBLIC_URL + shown after deploy.
+REM Leave blank if you only use the random trycloudflare.com URL.
 set DOMAIN=
+
+REM Optional named Cloudflare Tunnel token (Zero Trust -> Networks -> Tunnels).
+REM When set, sync.bat runs a named `tunnel` container alongside `quicktunnel`
+REM so both your custom DOMAIN and the *.trycloudflare.com URL stay active.
+set CLOUDFLARE_TUNNEL_TOKEN=
 
 REM Where backup.bat --pull saves dumps on your machine. Supports %USERPROFILE%.
 REM Leave blank to use the default: %USERPROFILE%\pemuda-surau-backups

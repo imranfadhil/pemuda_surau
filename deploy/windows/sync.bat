@@ -125,7 +125,7 @@ if not exist "%ENV_TMP%" (
     exit /b 1
 )
 
-call :ssh_pipe "%ENV_TMP%" "bash -s -- '%REMOTE_DIR%' '%ADMIN_PHONES%' '%OTP_CHANNEL%' '%TELEGRAM_BOT_TOKEN%' '%TELEGRAM_BOT_USERNAME%' '%SMS_PROVIDER%' '%SMS_API_KEY%' '%SMS_SENDER_ID%' '%DOMAIN%'"
+call :ssh_pipe "%ENV_TMP%" "bash -s -- '%REMOTE_DIR%' '%ADMIN_PHONES%' '%OTP_CHANNEL%' '%TELEGRAM_BOT_TOKEN%' '%TELEGRAM_BOT_USERNAME%' '%SMS_PROVIDER%' '%SMS_API_KEY%' '%SMS_SENDER_ID%' '%DOMAIN%' '%CLOUDFLARE_TUNNEL_TOKEN%'"
 set ENV_RC=%ERRORLEVEL%
 del "%ENV_TMP%" 2>nul
 if not %ENV_RC% equ 0 (
@@ -174,9 +174,10 @@ for /l %%n in (1,1,15) do (
 del "%TEMP%\%PROJECT_NAME%-quick-url.txt" 2>nul
 
 echo.
+if not "%DOMAIN%"=="" echo [OK] Custom URL: https://%DOMAIN%/
 if not "!QUICK_URL!"=="" (
-    echo [OK] App: !QUICK_URL!
-    echo [INFO] This URL is random and changes whenever the tunnel restarts.
+    echo [OK] Quick URL:  !QUICK_URL!
+    echo [INFO] The quick URL is random and changes whenever the tunnel restarts.
     echo [INFO] Telegram uses long-polling, so OTP works regardless of the URL.
 ) else (
     echo [WARN] Quick tunnel URL not ready yet. Check:

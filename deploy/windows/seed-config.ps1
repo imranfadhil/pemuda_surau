@@ -55,7 +55,8 @@ $direct = @(
   'OTP_CHANNEL',
   'SMS_PROVIDER',
   'SMS_API_KEY',
-  'SMS_SENDER_ID'
+  'SMS_SENDER_ID',
+  'CLOUDFLARE_TUNNEL_TOKEN'
 )
 
 $values = @{}

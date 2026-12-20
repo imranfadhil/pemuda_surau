@@ -14,6 +14,7 @@
 #   $7  SMS_API_KEY
 #   $8  SMS_SENDER_ID
 #   $9  DOMAIN
+#   $10 CLOUDFLARE_TUNNEL_TOKEN
 set -e
 
 REMOTE_DIR="$1"; shift
@@ -41,9 +42,14 @@ if ! docker volume ls -q | grep -q "^${VOLUME_SCOPE}_db_data$"; then
 fi
 
 # Set a key only when a value was supplied (empty config values are skipped).
+# Updates the line if present, or appends it if missing (for older droplets).
 set_kv() {
   if [ -n "$2" ]; then
-    sed -i "s#^$1=.*#$1=$2#" .env
+    if grep -q "^$1=" .env; then
+      sed -i "s#^$1=.*#$1=$2#" .env
+    else
+      printf '%s=%s\n' "$1" "$2" >> .env
+    fi
   fi
 }
 
@@ -60,5 +66,15 @@ if [ -n "$8" ]; then
   set_kv PUBLIC_URL "https://$8"
 fi
 
+if [ -n "$9" ]; then
+  set_kv CLOUDFLARE_TUNNEL_TOKEN "$9"
+  CURRENT_PROFILES=$(grep '^COMPOSE_PROFILES=' .env | head -n 1 | cut -d= -f2- || true)
+  case ",$CURRENT_PROFILES," in
+    *,custom-domain,*) ;;
+    ,,) set_kv COMPOSE_PROFILES "custom-domain" ;;
+    *) set_kv COMPOSE_PROFILES "${CURRENT_PROFILES},custom-domain" ;;
+  esac
+fi
+
 echo '--- applied ---'
-grep -E '^(ADMIN_PHONES|OTP_CHANNEL|TELEGRAM_BOT_USERNAME|SMS_PROVIDER|CORS_ORIGIN|PUBLIC_URL)=' .env || true
+grep -E '^(ADMIN_PHONES|OTP_CHANNEL|TELEGRAM_BOT_USERNAME|SMS_PROVIDER|CORS_ORIGIN|PUBLIC_URL|COMPOSE_PROFILES)=' .env || true

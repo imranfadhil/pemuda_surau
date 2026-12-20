@@ -201,8 +201,12 @@ only changes on `docker compose down`/`up`, a droplet reboot, or a compose-file 
 Telegram uses **long-polling**, so OTP delivery keeps working regardless of the URL — no
 webhook re-registration needed.
 
-> Want a stable URL later? Add a named Cloudflare Tunnel (token + domain) as a separate
-> service and point its public hostname at `HTTP` / `web:80`.
+> **Custom domain alongside Quick Tunnel:** Set both `DOMAIN` and `CLOUDFLARE_TUNNEL_TOKEN` in `config.bat` /
+> `config.sh` (or `.env`). In Cloudflare Zero Trust → **Networks** → **Tunnels**,
+> point a **Public Hostname** for your domain at `HTTP` / `web:80`. When
+> `CLOUDFLARE_TUNNEL_TOKEN` is set, `sync.bat` / `sync.sh` automatically enables
+> `COMPOSE_PROFILES=custom-domain` so the named `tunnel` service runs alongside
+> `quicktunnel`, keeping both URLs active.
 
 ## Configuration reference
 
