@@ -137,8 +137,8 @@ dummy members with three months of backdated activity:
 docker compose exec -T api node scripts/simulate.mjs
 ```
 
-> Deploying to a droplet? Use `deploy\simulate.bat` instead — it resolves the droplet IP and
-> runs the same script over SSH (`simulate.bat --status`, `--clear`, `--total`, `--days`).
+> Deploying to a droplet? Use `deploy\windows\simulate.bat` (or `deploy/linux/simulate.sh`) instead — it resolves the droplet IP and
+> runs the same script over SSH (`--status`, `--clear`, `--total`, `--days`).
 
 This creates **60 members** (5 teachers, 10 AJK, 45 youths) with backdated attendance, Quran
 recitation/memorization logs, and merits. Every account is tagged `is_dummy = TRUE`.
@@ -182,8 +182,8 @@ To keep a copy **on your own machine**, use the deploy script — this streams t
 over SSH (and can encrypt it with a passphrase):
 
 ```bat
-deploy\backup.bat --latest     REM download the newest dump
-deploy\backup.bat --pull <file.dump>   REM download a specific dump
+deploy\windows\backup.bat --latest     REM download the newest dump (Linux: deploy/linux/backup.sh --latest)
+deploy\windows\backup.bat --pull <file.dump>   REM download a specific dump
 ```
 
 Set `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in `.env` to
@@ -200,7 +200,7 @@ See `.env.example`. Key ones:
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `JWT_SECRET` | Signing key for tokens. Auto-generated on the server by `deploy/sync.bat`; set any value for local dev |
+| `JWT_SECRET` | Signing key for tokens. Auto-generated on the server by `deploy/windows/sync.bat` / `deploy/linux/sync.sh`; set any value for local dev |
 | `FACE_MATCH_THRESHOLD` | Lower = stricter. `0.5–0.6` recommended |
 | `OTP_CHANNEL` | `telegram` (free), `sms` (paid), or `console` (dev) |
 | `TELEGRAM_BOT_TOKEN` | Bot token from @BotFather |

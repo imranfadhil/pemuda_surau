@@ -16,10 +16,10 @@ if not exist "config.bat" (
   echo [deploy] config.bat not found - seeding from .env via config.example.bat
   call "%DEPLOY_DIR%\seed-config.bat"
   if not exist "config.bat" (
-    echo [deploy] Could not create config.bat. Edit deploy\config.bat, then re-run.
+    echo [deploy] Could not create config.bat. Edit deploy\windows\config.bat, then re-run.
     exit /b 1
   )
-  echo [deploy] Review deploy\config.bat - set infra settings like DOMAIN and the tunnel token, then re-run.
+  echo [deploy] Review deploy\windows\config.bat - set infra settings like DOMAIN and the tunnel token, then re-run.
   exit /b 1
 )
 call config.bat
@@ -110,7 +110,7 @@ if %ERRORLEVEL% equ 0 (
 )
 
 set USERDATA_TMP=%TEMP%\do-userdata-unix.sh
-powershell -Command "(Get-Content '%DEPLOY_DIR%\userdata.sh' -Raw) -replace [char]13, '' | Set-Content -NoNewline '%USERDATA_TMP%' -Encoding ascii"
+powershell -Command "(Get-Content '%DEPLOY_DIR%\..\userdata.sh' -Raw) -replace [char]13, '' | Set-Content -NoNewline '%USERDATA_TMP%' -Encoding ascii"
 
 doctl compute droplet create %DROPLET_NAME% ^
     --region %REGION% ^
@@ -136,7 +136,9 @@ if "%PUBLIC_IP%"=="" (
     exit /b 1
 )
 echo [OK] Public IP: %PUBLIC_IP%
-echo %PUBLIC_IP% > "%TEMP%\%PROJECT_NAME%-do-ip.txt"
+> "%TEMP%\%PROJECT_NAME%-do-ip.txt" echo %PUBLIC_IP%
+if exist "%~dp0..\%PROJECT_NAME%-do-ip.txt" > "%~dp0..\%PROJECT_NAME%-do-ip.txt" echo %PUBLIC_IP%
+if exist "%~dp0%PROJECT_NAME%-do-ip.txt" > "%~dp0%PROJECT_NAME%-do-ip.txt" echo %PUBLIC_IP%
 
 REM -- Step 4: Wait for Docker/boot to settle ------------------------
 echo.

@@ -4,6 +4,7 @@ import { query } from '../db.js';
 import { requireAuth, requireAdmin, requireCapability } from '../middleware/auth.js';
 import { asyncHandler, httpError } from '../middleware/errors.js';
 import { isValidDescriptor } from '../utils/face.js';
+import { toDateString } from '../utils/age.js';
 import { generateOtp, hashOtp, otpExpiryDate, canonicalPhone, phoneVariants } from '../utils/otp.js';
 import { ROLES } from '../utils/roles.js';
 import { publicUser } from './auth.js';
@@ -23,6 +24,27 @@ const dependentSchema = z.object({
   fullName: z.string().min(2).max(120),
   birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   gender: z.enum(['male', 'female']),
+});
+
+/**
+ * Staff-assisted registration (AJK/admin): create a member account on behalf
+ * of someone else, optionally under a guardian.
+ *
+ * The guardian phone is optional — when given and not yet registered, a
+ * PLACEHOLDER parent account is created so the child can be attached to it.
+ * When the parent later registers with that same number, verify-otp matches
+ * the existing account and they inherit the child (no duplicate parent).
+ */
+const staffRegisterSchema = z.object({
+  fullName: z.string().min(2).max(120),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  gender: z.enum(['male', 'female']),
+  // Optional guardian phone. When omitted the member is created without a
+  // guardian and can be linked later (PATCH /users/:id/guardian).
+  guardianPhone: z.string().min(8).max(20).optional().nullable(),
+  // When true, a near-duplicate member blocks the request with the candidate
+  // list instead of creating a new account (see the dedup search below).
+  confirmDuplicate: z.boolean().optional(),
 });
 
 // Give an existing dependent their own phone number so they can log in and
@@ -268,6 +290,211 @@ router.delete(
     );
     if (!rowCount) throw httpError(404, 'Dependent not found');
     res.json({ ok: true });
+  }),
+);
+
+/**
+ * Staff (AJK/admin): register a member on behalf of someone else — e.g. a
+ * remaja whose parent is not at the surau or has phone issues.
+ *
+ * Dedup rules:
+ * - Guardian: looked up by phone (any spelling). If no account exists yet, a
+ *   placeholder parent account is created for that number, so when the parent
+ *   later registers with the same phone they log into the SAME account and
+ *   already have this child attached — never a duplicate parent.
+ * - Member: before creating, active members with the same normalised name are
+ *   searched. If any exist and the caller has not confirmed, the request is
+ *   rejected with the candidate list so the AJK can either link the existing
+ *   member to the guardian or confirm it really is a new person. Names are not
+ *   unique, so this is a confirm-first flow rather than a hard block.
+ */
+/**
+ * Resolve an existing guardian account by phone (matching any equivalent
+ * spelling) or create a placeholder parent account for an unregistered phone.
+ *
+ * Uses `ON CONFLICT (phone) DO NOTHING` + re-select so two AJKs registering
+ * siblings under the same unregistered parent phone at the same moment never
+ * hit a duplicate-key 500 error.
+ */
+async function resolveOrCreateGuardian(rawPhone, excludeMemberId = null) {
+  const phone = canonicalPhone(String(rawPhone ?? ''));
+  const phoneCheck = z.string().min(8).max(20).safeParse(phone);
+  if (!phoneCheck.success) {
+    throw httpError(400, 'Please enter a valid guardian phone number.');
+  }
+
+  const findExisting = async () => {
+    const { rows } = await query(
+      `SELECT * FROM users WHERE phone = ANY($1::text[]) AND is_active = TRUE`,
+      [phoneVariants(phone)],
+    );
+    return rows[0] || null;
+  };
+
+  let guardian = await findExisting();
+  let guardianCreated = false;
+
+  if (!guardian) {
+    const { rows: placeholderRows } = await query(
+      `INSERT INTO users (phone, full_name, role)
+       VALUES ($1, 'New Member', 'youth')
+       ON CONFLICT (phone) DO NOTHING
+       RETURNING *`,
+      [phone],
+    );
+    if (placeholderRows[0]) {
+      guardian = placeholderRows[0];
+      guardianCreated = true;
+    } else {
+      // Another request created this phone row concurrently, or an inactive
+      // account already holds it.
+      guardian = await findExisting();
+      if (!guardian) {
+        throw httpError(
+          409,
+          'That phone number belongs to a deactivated account. Please ask an admin for help.',
+        );
+      }
+    }
+  }
+
+  if (guardian.guardian_id) {
+    throw httpError(400, 'That phone number belongs to a dependent account, not a parent.');
+  }
+  if (excludeMemberId && guardian.id === excludeMemberId) {
+    throw httpError(400, 'A member cannot be their own guardian.');
+  }
+
+  return { guardian, guardianCreated };
+}
+
+router.post(
+  '/dependents',
+  requireAuth,
+  requireCapability('registerMembers'),
+  asyncHandler(async (req, res) => {
+    const parsed = staffRegisterSchema.safeParse(req.body);
+    if (!parsed.success) throw httpError(400, 'Invalid member data');
+    const { fullName, birthDate, gender, guardianPhone, confirmDuplicate } = parsed.data;
+
+    // --- Member dedup: same normalised name across ALL active members
+    // (including existing dependents, who are the most likely duplicates). ---
+    const normalised = fullName.trim().toLowerCase().replace(/\s+/g, ' ');
+    const { rows: nameMatches } = await query(
+      `SELECT u.id, u.full_name, u.birth_date, u.gender, u.phone, u.guardian_id,
+              g.full_name AS guardian_name, g.phone AS guardian_phone
+       FROM users u
+       LEFT JOIN users g ON g.id = u.guardian_id
+       WHERE u.is_active = TRUE
+         AND regexp_replace(lower(trim(u.full_name)), '\\s+', ' ', 'g') = $1
+       ORDER BY u.created_at ASC`,
+      [normalised],
+    );
+    if (nameMatches.length > 0 && !confirmDuplicate) {
+      return res.status(409).json({
+        error:
+          'A member with this name may already exist. Review the list below, then either link them to the guardian or confirm they are new.',
+        code: 'DUPLICATE_CANDIDATES',
+        candidates: nameMatches.map((m) => ({
+          id: m.id,
+          fullName: m.full_name,
+          birthDate: m.birth_date ? toDateString(m.birth_date) : null,
+          gender: m.gender || null,
+          phoneLast4: m.phone ? String(m.phone).slice(-4) : null,
+          hasGuardian: Boolean(m.guardian_id),
+          guardianName: m.guardian_name || null,
+          guardianPhoneLast4: m.guardian_phone ? String(m.guardian_phone).slice(-4) : null,
+        })),
+      });
+    }
+
+    // --- Resolve (or create) the guardian. ---
+    let guardianId = null;
+    let guardianCreated = false;
+    let guardian = null;
+    if (guardianPhone) {
+      const resolved = await resolveOrCreateGuardian(guardianPhone);
+      guardian = resolved.guardian;
+      guardianId = guardian.id;
+      guardianCreated = resolved.guardianCreated;
+    }
+
+    // --- Create the member. ---
+    const { rows: memberRows } = await query(
+      `INSERT INTO users (phone, full_name, birth_date, gender, role, guardian_id)
+       VALUES (NULL, $1, $2, $3, 'youth', $4) RETURNING *`,
+      [fullName.trim(), birthDate ?? null, gender ?? null, guardianId],
+    );
+    const member = memberRows[0];
+
+    res.status(201).json({
+      member: publicUser(member),
+      guardian: guardian ? publicUser(guardian) : null,
+      guardianCreated,
+    });
+  }),
+);
+
+/**
+ * Staff (AJK/admin): link an EXISTING member to a guardian by phone — used
+ * when the dedup flow above found "that's them" instead of creating a new
+ * account. The guardian is resolved exactly like registration: an existing
+ * account, or a new placeholder for an unregistered phone.
+ */
+router.patch(
+  '/:id/guardian',
+  requireAuth,
+  requireCapability('registerMembers'),
+  asyncHandler(async (req, res) => {
+    const raw = req.body?.guardianPhone;
+    if (!raw) throw httpError(400, 'A guardian phone number is required');
+
+    const { rows: memberRows } = await query(
+      `SELECT * FROM users WHERE id = $1 AND is_active = TRUE`,
+      [req.params.id],
+    );
+    const member = memberRows[0];
+    if (!member) throw httpError(404, 'Member not found');
+    if (member.guardian_id) {
+      throw httpError(409, 'This member already has a guardian. Ask an admin to change it.');
+    }
+
+    const { guardian, guardianCreated } = await resolveOrCreateGuardian(raw, member.id);
+
+    const { rows: updated } = await query(
+      `UPDATE users SET guardian_id = $1, updated_at = now() WHERE id = $2 RETURNING *`,
+      [guardian.id, member.id],
+    );
+    res.json({
+      member: publicUser(updated[0]),
+      guardian: publicUser(guardian),
+      guardianCreated,
+    });
+  }),
+);
+
+/**
+ * Staff (AJK/teacher/admin): enroll a face descriptor for an existing member
+ * (for example, right after registering a remaja on behalf of an absent parent).
+ */
+router.post(
+  '/:id/face',
+  requireAuth,
+  requireCapability('registerMembers'),
+  asyncHandler(async (req, res) => {
+    const descriptor = req.body?.descriptor;
+    if (!isValidDescriptor(descriptor)) {
+      throw httpError(400, 'Invalid face descriptor');
+    }
+    const { rows } = await query(
+      `UPDATE users
+       SET face_descriptor = $1::jsonb, face_enrolled_at = now(), updated_at = now()
+       WHERE id = $2 AND is_active = TRUE
+       RETURNING *`,
+      [JSON.stringify(descriptor), req.params.id],
+    );
+    if (!rows[0]) throw httpError(404, 'Member not found');
+    res.json({ user: publicUser(rows[0]) });
   }),
 );
 

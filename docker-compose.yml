@@ -78,7 +78,7 @@ services:
     networks:
       - surau
 
-    # Cloudflare Quick Tunnel — free random *.trycloudflare.com HTTPS URL.
+  # Cloudflare Quick Tunnel — free random *.trycloudflare.com HTTPS URL.
   # No Cloudflare account or token required. The URL changes on every restart.
   quicktunnel:
     image: cloudflare/cloudflared:latest
@@ -86,6 +86,20 @@ services:
     depends_on:
       - web
     command: tunnel --no-autoupdate --url http://web:80
+    networks:
+      - surau
+
+  # Named Cloudflare Tunnel — stable custom domain.
+  # Runs alongside quicktunnel when enabled with COMPOSE_PROFILES=custom-domain
+  # and CLOUDFLARE_TUNNEL_TOKEN is set.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles:
+      - custom-domain
+    restart: unless-stopped
+    depends_on:
+      - web
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
     networks:
       - surau
 

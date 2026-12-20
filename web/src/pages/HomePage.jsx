@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth.jsx';
 import CommunityLink from '../components/CommunityLink.jsx';
 import InstallPrompt from '../components/InstallPrompt.jsx';
 import QuranLogDetails from '../components/QuranLogDetails.jsx';
-import { PRAYERS, PRAYER_LABELS, SURAU } from '../lib/constants.js';
+import { PRAYERS, PRAYER_LABELS, SURAU, can } from '../lib/constants.js';
 
 function formatClock(iso) {
   if (!iso) return '';
@@ -21,6 +21,22 @@ export default function HomePage() {
   const [merits, setMerits] = useState(null);
   const [win, setWin] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showRegisterTip, setShowRegisterTip] = useState(() => {
+    try {
+      return localStorage.getItem('tip_staff_register_dismissed') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  function dismissRegisterTip() {
+    setShowRegisterTip(false);
+    try {
+      localStorage.setItem('tip_staff_register_dismissed', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   useEffect(() => {
     Promise.all([
@@ -88,6 +104,44 @@ export default function HomePage() {
       </div>
 
       <CommunityLink variant="card" />
+
+      {can(user, 'registerMembers') && (
+        <div className="card">
+          <div className="row-between" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <div>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Register a remaja{' '}
+                {showRegisterTip && <span className="badge" style={{ marginLeft: 6 }}>New</span>}
+              </h2>
+              <p className="muted" style={{ margin: '4px 0 0' }}>
+                Add a youth under an unregistered or absent parent.
+              </p>
+            </div>
+            <Link to="/family" className="btn btn-sm">
+              Register →
+            </Link>
+          </div>
+          {showRegisterTip && (
+            <div
+              className="alert alert-info"
+              style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+            >
+              <span>
+                Parent not at the surau or phone issue? Register the remaja with their parent’s
+                number and they’ll automatically inherit the child on login.
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={dismissRegisterTip}
+                aria-label="Dismiss tip"
+              >
+                Got it
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <InstallPrompt variant="card" />
 

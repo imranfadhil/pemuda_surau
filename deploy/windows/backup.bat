@@ -19,16 +19,27 @@ if not exist "config.bat" (
   echo [backup] config.bat not found. Run deploy.bat first.
   exit /b 1
 )
+set PUBLIC_IP=
 call config.bat
 
+if "%LOCAL_BACKUP_DIR%"=="" set "LOCAL_BACKUP_DIR=%USERPROFILE%\pemuda-surau-backups"
+
 REM -- Resolve public IP ----------------------------------------------
-set PUBLIC_IP=
-if exist "%TEMP%\%PROJECT_NAME%-do-ip.txt" set /p PUBLIC_IP=<"%TEMP%\%PROJECT_NAME%-do-ip.txt"
+REM Order: config.bat PUBLIC_IP -> deploy/<project>-do-ip.txt -> deploy/windows/<project>-do-ip.txt -> %TEMP% -> doctl
+if "%PUBLIC_IP%"=="" if exist "%~dp0..\%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%~dp0..\%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
+if "%PUBLIC_IP%"=="" if exist "%~dp0%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%~dp0%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
+if "%PUBLIC_IP%"=="" if exist "%TEMP%\%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%TEMP%\%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
 if "%PUBLIC_IP%"=="" (
     for /f %%i in ('doctl compute droplet get %DROPLET_NAME% --format PublicIPv4 --no-header 2^>nul') do set PUBLIC_IP=%%i
 )
 if "%PUBLIC_IP%"=="" (
-    echo [ERROR] No droplet IP found. Run deploy.bat first.
+    echo [ERROR] No droplet IP found. Run deploy.bat first, or place the IP in deploy\%PROJECT_NAME%-do-ip.txt.
     exit /b 1
 )
 
@@ -92,7 +103,7 @@ echo [1/3] Creating local backup folder...
 if not exist "%LOCAL_BACKUP_DIR%" mkdir "%LOCAL_BACKUP_DIR%"
 if not exist "%LOCAL_BACKUP_DIR%" (
     echo [ERROR] Could not create local backup folder: %LOCAL_BACKUP_DIR%
-    echo         Set LOCAL_BACKUP_DIR in deploy\config.bat to a writable path.
+    echo         Set LOCAL_BACKUP_DIR in deploy\windows\config.bat to a writable path.
     goto :backup_end
 )
 

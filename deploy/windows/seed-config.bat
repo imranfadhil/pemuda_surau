@@ -1,6 +1,6 @@
 @echo off
 REM ===================================================================
-REM  seed-config.bat - create deploy\config.bat from config.example.bat,
+REM  seed-config.bat - create deploy\windows\config.bat from config.example.bat,
 REM  pre-filling app-level values from the project .env file.
 REM
 REM  Usage:

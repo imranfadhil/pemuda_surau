@@ -1352,7 +1352,7 @@ textarea:focus {
 }
 
 .kiosk-title {
-  font-size: 1.7rem;
+  font-size: 2rem;
   font-weight: 800;
   line-height: 1.1;
 }
@@ -1367,7 +1367,7 @@ textarea:focus {
 }
 
 .kiosk-time {
-  font-size: 2.4rem;
+  font-size: 2.8rem;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -1412,10 +1412,47 @@ textarea:focus {
   flex-direction: column;
 }
 
+.kiosk .card-title {
+  font-size: 1.65rem;
+}
+
 .kiosk-cat {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+}
+
+.kiosk-cat .pill {
+  padding: 10px 16px;
+  font-size: 1.15rem;
+}
+
+.kiosk .kiosk-cat-arrow {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  background: var(--teal-50);
+  color: var(--teal-900);
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.kiosk .kiosk-cat-arrow:hover {
+  background: var(--teal-100);
+}
+
+.kiosk .kiosk-mode-toggle {
+  min-height: 56px;
+  padding: 12px 20px;
+  font-size: 1.1rem;
+  white-space: nowrap;
+}
+
+.kiosk .kiosk-cat-arrow:focus-visible,
+.kiosk .kiosk-mode-toggle:focus-visible {
+  outline: 4px solid var(--teal-500);
+  outline-offset: 3px;
 }
 
 .kiosk-dots {
@@ -1434,14 +1471,12 @@ textarea:focus {
   background: var(--teal-600);
 }
 
-/* Three boards side by side: this month, last month (prize giving) and this
-   year. The last-month column is highlighted so it stands out on the wall. */
+/* One focused board leaves room for larger names and scores at viewing distance. */
 .kiosk-leader-grid {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 20px;
+  grid-template-columns: 1fr;
   margin-top: 12px;
 }
 
@@ -1465,12 +1500,31 @@ textarea:focus {
   border-bottom: 2px solid var(--slate-100);
 }
 
+.kiosk .kiosk-leader-head {
+  font-size: 1.25rem;
+}
+
+.kiosk .kiosk-leader-col > .muted {
+  font-size: 1.5rem;
+}
+
 .kiosk-leader-row {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--slate-100);
+}
+
+.kiosk .kiosk-leader-row {
+  gap: 18px;
+  padding: 10px 8px;
+}
+
+.kiosk .kiosk-leader-row .rank-badge {
+  width: 52px;
+  height: 52px;
+  font-size: 1.4rem;
 }
 
 .kiosk-leader-row:last-child {
@@ -1486,11 +1540,24 @@ textarea:focus {
   text-overflow: ellipsis;
 }
 
+.kiosk .kiosk-leader-name {
+  min-width: 0;
+  font-size: 1.95rem;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Phone last-4 shown only when two members share a name. */
 .kiosk-leader-disambig {
   font-weight: 400;
   font-size: 0.85rem;
   opacity: 0.75;
+}
+
+.kiosk .kiosk-leader-disambig {
+  font-size: 1.2rem;
 }
 
 .kiosk-leader-score {
@@ -1500,19 +1567,17 @@ textarea:focus {
   font-variant-numeric: tabular-nums;
 }
 
-.kiosk-chart {
-  flex-shrink: 0;
-}
-
-.kiosk-chart-body {
-  width: 100%;
-  height: 210px;
-  margin-top: 8px;
+.kiosk .kiosk-leader-score {
+  font-size: 2.05rem;
 }
 
 .kiosk-qr {
   flex-shrink: 0;
   text-align: center;
+}
+
+.kiosk-qr .card-title {
+  font-size: 1.25rem;
 }
 
 .kiosk-qr-box {
@@ -1522,27 +1587,28 @@ textarea:focus {
 
 .kiosk-qr-hint {
   margin: 12px 0 0;
+  font-size: 1rem;
 }
 
 .kiosk-stats {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
   align-content: start;
 }
 
 .kiosk-stats .stat {
-  padding: 12px;
+  padding: 16px;
 }
 
 .kiosk-stats .stat .value {
-  font-size: 1.5rem;
+  font-size: 2rem;
 }
 
 .kiosk-stats .stat .label {
-  font-size: 0.68rem;
+  font-size: 0.9rem;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1634,36 +1700,6 @@ textarea:focus {
 
 .tour-actions .btn {
   min-width: 84px;
-}
-
-/* Community group link, sitting under the stats in the kiosk sidebar. */
-.kiosk-community {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.kiosk-community-qr {
-  padding: 4px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.kiosk-community-text {
-  min-width: 0;
-}
-
-.kiosk-community-title {
-  font-weight: 700;
-  font-size: 0.9rem;
-  line-height: 1.25;
-}
-
-.kiosk-community-sub {
-  font-size: 0.75rem;
-  color: var(--slate-600);
-  line-height: 1.3;
 }
 
 /* ---- Mobile fallbacks for the public landing page ---- */
@@ -1785,6 +1821,11 @@ textarea:focus {
 .kiosk-leader-click:hover,
 .kiosk-leader-click.active {
   background: var(--teal-50);
+}
+
+.kiosk-leader-click:focus-visible {
+  outline: 4px solid var(--teal-500);
+  outline-offset: 3px;
 }
 
 .kiosk-leader-click.active {

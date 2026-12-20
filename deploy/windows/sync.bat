@@ -18,6 +18,7 @@ if not exist "config.bat" (
   echo [sync] config.bat not found. Run deploy.bat first.
   exit /b 1
 )
+set PUBLIC_IP=
 call config.bat
 
 set BUILD=0
@@ -29,13 +30,21 @@ echo === SYNC - Pemuda Surau (DigitalOcean) ===
 echo.
 
 REM -- Resolve public IP ----------------------------------------------
-set PUBLIC_IP=
-if exist "%TEMP%\%PROJECT_NAME%-do-ip.txt" set /p PUBLIC_IP=<"%TEMP%\%PROJECT_NAME%-do-ip.txt"
+REM Order: config.bat PUBLIC_IP -> deploy/<project>-do-ip.txt -> deploy/windows/<project>-do-ip.txt -> %TEMP% -> doctl
+if "%PUBLIC_IP%"=="" if exist "%~dp0..\%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%~dp0..\%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
+if "%PUBLIC_IP%"=="" if exist "%~dp0%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%~dp0%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
+if "%PUBLIC_IP%"=="" if exist "%TEMP%\%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%TEMP%\%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
 if "%PUBLIC_IP%"=="" (
     for /f %%i in ('doctl compute droplet get %DROPLET_NAME% --format PublicIPv4 --no-header 2^>nul') do set PUBLIC_IP=%%i
 )
 if "%PUBLIC_IP%"=="" (
-    echo [ERROR] No droplet IP found. Run deploy.bat first.
+    echo [ERROR] No droplet IP found. Run deploy.bat first, or place the IP in deploy\%PROJECT_NAME%-do-ip.txt.
     exit /b 1
 )
 echo [INFO] Target: %PUBLIC_IP%
@@ -56,7 +65,7 @@ set SSH_RETRIES=5
 
 REM -- Package code (exclude node_modules, .git, build output) --------
 echo [1/5] Packaging project...
-cd /d "%~dp0.."
+cd /d "%~dp0..\.."
 if exist "%TEMP%\%PROJECT_NAME%.tar" del "%TEMP%\%PROJECT_NAME%.tar"
 tar -cf "%TEMP%\%PROJECT_NAME%.tar" --exclude="node_modules" --exclude=".git" --exclude="dist" --exclude=".env" --exclude="deploy" --exclude="*.log" *
 if %ERRORLEVEL% neq 0 (
@@ -110,13 +119,13 @@ REM       injected quotes unbalanced, so cmd split the ssh line on '&&'/'|'
 REM       and tried to run '$1' as a command. Values are passed as positional
 REM       args so tokens with ':' or '+' are never re-parsed by cmd.
 set "ENV_TMP=%TEMP%\%PROJECT_NAME%-configure-env.sh"
-powershell -NoProfile -Command "(Get-Content -Raw '%DEPLOY_DIR%\configure-env.sh') -replace [char]13, '' | Set-Content -NoNewline '%ENV_TMP%' -Encoding ascii"
+powershell -NoProfile -Command "(Get-Content -Raw '%DEPLOY_DIR%\..\configure-env.sh') -replace [char]13, '' | Set-Content -NoNewline '%ENV_TMP%' -Encoding ascii"
 if not exist "%ENV_TMP%" (
     echo [ERROR] Could not prepare configure-env.sh.
     exit /b 1
 )
 
-call :ssh_pipe "%ENV_TMP%" "bash -s -- '%REMOTE_DIR%' '%ADMIN_PHONES%' '%OTP_CHANNEL%' '%TELEGRAM_BOT_TOKEN%' '%TELEGRAM_BOT_USERNAME%' '%SMS_PROVIDER%' '%SMS_API_KEY%' '%SMS_SENDER_ID%' '%DOMAIN%'"
+call :ssh_pipe "%ENV_TMP%" "bash -s -- '%REMOTE_DIR%' '%ADMIN_PHONES%' '%OTP_CHANNEL%' '%TELEGRAM_BOT_TOKEN%' '%TELEGRAM_BOT_USERNAME%' '%SMS_PROVIDER%' '%SMS_API_KEY%' '%SMS_SENDER_ID%' '%DOMAIN%' '%CLOUDFLARE_TUNNEL_TOKEN%'"
 set ENV_RC=%ERRORLEVEL%
 del "%ENV_TMP%" 2>nul
 if not %ENV_RC% equ 0 (
@@ -165,9 +174,10 @@ for /l %%n in (1,1,15) do (
 del "%TEMP%\%PROJECT_NAME%-quick-url.txt" 2>nul
 
 echo.
+if not "%DOMAIN%"=="" echo [OK] Custom URL: https://%DOMAIN%/
 if not "!QUICK_URL!"=="" (
-    echo [OK] App: !QUICK_URL!
-    echo [INFO] This URL is random and changes whenever the tunnel restarts.
+    echo [OK] Quick URL:  !QUICK_URL!
+    echo [INFO] The quick URL is random and changes whenever the tunnel restarts.
     echo [INFO] Telegram uses long-polling, so OTP works regardless of the URL.
 ) else (
     echo [WARN] Quick tunnel URL not ready yet. Check:

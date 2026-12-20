@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
+import { useAuth } from '../lib/auth.jsx';
 import {
   startCamera, stopCamera, captureEnrollmentDescriptor, loadModels,
 } from '../lib/face.js';
 import { FaceTips, useFaceFeedback } from '../components/FaceTips.jsx';
+import StaffRegisterMember from '../components/StaffRegisterMember.jsx';
 import { ageLabel } from '../lib/age.js';
+import { can } from '../lib/constants.js';
 
 const emptyForm = { fullName: '', birthDate: '', gender: 'male' };
 
 export default function DependentPage() {
+  const { user } = useAuth();
+  const canRegisterOthers = can(user, 'registerMembers');
   const [dependents, setDependents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -444,6 +449,10 @@ export default function DependentPage() {
             <FaceTips />
           </div>
         </div>
+      )}
+
+      {canRegisterOthers && (
+        <StaffRegisterMember onRegistered={() => load()} />
       )}
 
       <p className="muted">

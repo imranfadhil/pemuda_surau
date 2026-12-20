@@ -49,13 +49,13 @@ R2_BUCKET=
 
 ## Managing backups
 
-From your local machine (uses `deploy/config.bat`):
+From your local machine (uses `deploy/windows/config.bat` or `deploy/linux/config.sh`):
 
 ```bat
-deploy\backup.bat              REM take a backup now (runs on the droplet)
-deploy\backup.bat --list       REM list local + remote backups
-deploy\backup.bat --logs       REM show recent backup logs
-deploy\backup.bat --restore    REM restore the latest backup (DESTRUCTIVE)
+deploy\windows\backup.bat              REM take a backup now (runs on the droplet)
+deploy\windows\backup.bat --list       REM list local + remote backups
+deploy\windows\backup.bat --logs       REM show recent backup logs
+deploy\windows\backup.bat --restore    REM restore the latest backup (DESTRUCTIVE)
 ```
 
 ### Downloading a dump to your machine
@@ -63,19 +63,19 @@ deploy\backup.bat --restore    REM restore the latest backup (DESTRUCTIVE)
 `--pull` (alias `--latest`) streams the newest dump over SSH and saves it locally:
 
 ```bat
-deploy\backup.bat --latest                                   REM newest dump
-deploy\backup.bat --pull pemuda_surau_2026-10-18_030000.dump REM a specific dump
+deploy\windows\backup.bat --latest                                   REM newest dump
+deploy\windows\backup.bat --pull pemuda_surau_2026-10-18_030000.dump REM a specific dump
 ```
 
 Files land in `LOCAL_BACKUP_DIR` (default `%USERPROFILE%\pemuda-surau-backups`,
-settable in `deploy\config.bat`). If `pg_restore` is installed locally the
+settable in `deploy\windows\config.bat` or `deploy/linux/config.sh`). If `pg_restore` is installed locally the
 download is verified by reading the dump's table of contents, so a truncated
 transfer is detected. The dump is piped through SSH rather than copied with
 `scp`, so only the SSH key is needed.
 
 #### Optional encryption
 
-Set `BACKUP_ENCRYPT_PASSPHRASE` in `deploy\config.bat` and dumps land as
+Set `BACKUP_ENCRYPT_PASSPHRASE` in `deploy\windows\config.bat` (or `deploy/linux/config.sh`) and dumps land as
 `.dump.enc`, encrypted with AES-256-CBC (PBKDF2, 200 000 iterations). The
 plaintext never touches your local disk, and the passphrase is passed to
 `openssl` through a temporary file rather than the command line, so it does not
@@ -138,7 +138,7 @@ docker compose exec -T db psql -U surau -d postgres -c "DROP DATABASE restore_te
 
 ## Disaster recovery (droplet lost)
 
-1. Recreate the droplet: `deploy\deploy.bat`
+1. Recreate the droplet: `deploy\windows\deploy.bat` (or `deploy/linux/deploy.sh`)
 2. Add the `R2_*` values to `.env` on the new droplet.
 3. Restore the newest offsite dump:
    ```bash

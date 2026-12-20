@@ -106,20 +106,31 @@ export const ROLE_CAPABILITIES = {
     'manageDependents',
     'viewMembers',
     'identifyMembers',
+    'registerMembers',
     'checkIn',
+    'checkInOthers',
   ],
-  parent: ['manageDependents', 'checkIn'],
+  parent: ['manageDependents', 'checkIn', 'checkInOthers'],
   teacher: [
     'manageQuran',
     'logQuranOffsite',
     'manageMerits',
     'viewMembers',
     'identifyMembers',
+    'registerMembers',
     'checkIn',
+    'checkInOthers',
   ],
-  ajk: ['manageMerits', 'viewMembers', 'identifyMembers', 'checkIn'],
+  ajk: [
+    'manageMerits',
+    'viewMembers',
+    'identifyMembers',
+    'registerMembers',
+    'checkIn',
+    'checkInOthers',
+  ],
   // Every member may manage their OWN dependents (children) — see roles.js.
-  youth: ['manageDependents', 'checkIn'],
+  youth: ['manageDependents', 'checkIn', 'checkInOthers'],
 };
 
 /** True when the user (or role) holds a capability. */

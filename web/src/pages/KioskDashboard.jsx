@@ -76,6 +76,12 @@ function LeaderColumn({ title, rows, category, duplicates, onSelect, selectedId,
               role={onSelect ? 'button' : undefined}
               tabIndex={onSelect ? 0 : undefined}
               onClick={onSelect ? () => onSelect(row, periodKey) : undefined}
+              onKeyDown={onSelect ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelect(row, periodKey);
+                }
+              } : undefined}
             >
               <div className={`rank-badge ${medal}`}>{row.rank}</div>
               <div className="kiosk-leader-name">
@@ -297,9 +303,8 @@ function MobileDashboard({ stats, weeklyChart, monthly, lastMonth, yearly, categ
 
 /**
  * Full-screen, non-scrolling dashboard for the surau's wall monitor.
- * Shown on the public landing page (and at /display). No interaction is
- * required: the leaderboard category rotates automatically and the login QR
- * is always visible.
+ * Shown on the public landing page (and at /display). Categories rotate
+ * automatically; prize-giving mode can be opened from the leaderboard controls.
  *
  * On phones the wall layout is unusable, so on the public landing page we render
  * the mobile-friendly {@link MobileDashboard}, and at `/display` we show
@@ -315,6 +320,7 @@ export default function KioskDashboard({ publicHome = false }) {
   const [lastMonth, setLastMonth] = useState([]);
   const [yearly, setYearly] = useState([]);
   const [catIndex, setCatIndex] = useState(0);
+  const [prizeGiving, setPrizeGiving] = useState(false);
   const [loginUrl, setLoginUrl] = useState('');
   // Prize-giving highlight: the member + the queue (rows shown on the board
   // they were picked from) + which board it came from, so prev/next walk that
@@ -356,11 +362,12 @@ export default function KioskDashboard({ publicHome = false }) {
 
   // Weekly activity breakdown (attendance, Quran, merits), refreshed periodically.
   useEffect(() => {
+    if (!isMobile) return undefined;
     const load = () => api.weekly().then((d) => setWeekly(d.days)).catch(() => {});
     load();
     const t = setInterval(load, REFRESH_MS);
     return () => clearInterval(t);
-  }, []);
+  }, [isMobile]);
 
   // Monthly, previous-month and yearly leaderboards for the active category.
   useEffect(() => {
@@ -386,13 +393,12 @@ export default function KioskDashboard({ publicHome = false }) {
     };
   }, [category.key]);
 
-  // Rotate through the categories so every board gets screen time. Paused while
-  // a prize-giving highlight is open, so the board behind it stays put.
+  // Rotate categories on the wall display, but keep ceremony controls stable.
   useEffect(() => {
-    if (highlight) return undefined;
+    if (highlight || prizeGiving) return undefined;
     const t = setInterval(() => setCatIndex((i) => (i + 1) % CATEGORIES.length), ROTATE_MS);
     return () => clearInterval(t);
-  }, [highlight]);
+  }, [highlight, prizeGiving]);
 
   // Normalise each category against its own weekly peak, so every category is
   // visible and comparable across the week (a single global max would make the
@@ -425,6 +431,10 @@ export default function KioskDashboard({ publicHome = false }) {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
   const timeStr = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const wallRows = (prizeGiving ? lastMonth : monthly).slice(0, TOP_N);
+  const changeCategory = (direction) => {
+    setCatIndex((i) => (i + direction + CATEGORIES.length) % CATEGORIES.length);
+  };
 
   // Small screens can't render the non-scrolling wall layout usefully.
   if (isMobile) {
@@ -469,79 +479,62 @@ export default function KioskDashboard({ publicHome = false }) {
             <div className="row-between">
               <h2 className="card-title">🏆 Leaderboard</h2>
               <div className="kiosk-cat">
-                <span className="pill">
+                {prizeGiving ? (
+                  <button
+                    className="kiosk-cat-arrow"
+                    type="button"
+                    aria-label="Previous leaderboard category"
+                    onClick={() => changeCategory(-1)}
+                  >
+                    ‹
+                  </button>
+                ) : null}
+                <span className="pill" aria-live="polite">
                   {category.icon} {category.label}
                 </span>
-                <div className="kiosk-dots">
-                  {CATEGORIES.map((c, i) => (
-                    <span key={c.key} className={`kiosk-dot ${i === catIndex ? 'active' : ''}`} />
-                  ))}
-                </div>
+                {prizeGiving ? (
+                  <button
+                    className="kiosk-cat-arrow"
+                    type="button"
+                    aria-label="Next leaderboard category"
+                    onClick={() => changeCategory(1)}
+                  >
+                    ›
+                  </button>
+                ) : (
+                  <div className="kiosk-dots" aria-hidden="true">
+                    {CATEGORIES.map((c, i) => (
+                      <span key={c.key} className={`kiosk-dot ${i === catIndex ? 'active' : ''}`} />
+                    ))}
+                  </div>
+                )}
+                <button
+                  className="btn kiosk-mode-toggle"
+                  type="button"
+                  aria-pressed={prizeGiving}
+                  onClick={() => {
+                    if (!prizeGiving) {
+                      setCatIndex(0);
+                      setPrizeGiving(true);
+                    } else {
+                      setPrizeGiving(false);
+                    }
+                  }}
+                >
+                  {prizeGiving ? '← Back to this month' : '🏆 Prize giving'}
+                </button>
               </div>
             </div>
             <div className="kiosk-leader-grid">
               <LeaderColumn
-                title="This month"
-                rows={monthly}
+                title={prizeGiving ? 'Last month · Prize giving' : 'This month'}
+                rows={wallRows}
                 category={category}
                 duplicates={duplicates}
                 onSelect={openHighlight}
                 selectedId={highlight?.id}
-                periodKey="month"
+                periodKey={prizeGiving ? 'last_month' : 'month'}
               />
-              <LeaderColumn
-                title="Last month"
-                rows={lastMonth}
-                category={category}
-                duplicates={duplicates}
-                onSelect={openHighlight}
-                selectedId={highlight?.id}
-                periodKey="last_month"
-              />
-              <LeaderColumn
-                title="This year"
-                rows={yearly}
-                category={category}
-                duplicates={duplicates}
-                onSelect={openHighlight}
-                selectedId={highlight?.id}
-                periodKey="year"
-              />
-            </div>
-          </div>
-
-          <div className="card kiosk-chart">
-            <div className="row-between">
-              <h2 className="card-title">Weekly activity</h2>
-              <span className="muted">Last 7 days · % of each category's weekly peak</span>
-            </div>
-            <div className="kiosk-chart-body">
-              <ResponsiveContainer>
-                <BarChart data={weeklyChart} barGap={2} barCategoryGap="22%">
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="day" tick={{ fontSize: 13 }} />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 12 }}
-                    domain={[0, 100]}
-                    ticks={[0, 25, 50, 75, 100]}
-                    tickFormatter={(v) => `${v}%`}
-                  />
-                  <Tooltip formatter={(v) => `${v}%`} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  {/* Attendance, stacked by prayer (distinct, readable colours). */}
-                  <Bar dataKey="subuh" name="Subuh" stackId="att" fill="#0f766e" />
-                  <Bar dataKey="zuhur" name="Zuhur" stackId="att" fill="#0d9488" />
-                  <Bar dataKey="asar" name="Asar" stackId="att" fill="#14b8a6" />
-                  <Bar dataKey="maghrib" name="Maghrib" stackId="att" fill="#2dd4bf" />
-                  <Bar dataKey="isyak" name="Isyak" stackId="att" fill="#5eead4" radius={[4, 4, 0, 0]} />
-                  {/* Other categories, normalised to their own weekly peak. */}
-                  <Bar dataKey="recitation" name="📖 Recitation" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="memorization" name="🧠 Memorization" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="merits" name="🏅 Merits" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="programs" name="🎉 Programs" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
             </div>
           </div>
         </section>
@@ -560,34 +553,15 @@ export default function KioskDashboard({ publicHome = false }) {
           <div className="kiosk-stats">
             <div className="stat">
               <div className="value">{stats?.activeMembers ?? '–'}</div>
-              <div className="label">Members</div>
+              <div className="label">Active members</div>
             </div>
             <div className="stat">
               <div className="value">{stats?.totalCheckIns ?? '–'}</div>
-              <div className="label">Check-ins</div>
-            </div>
-            <div className="stat">
-              <div className="value">{stats?.quran?.recitation ?? '–'}</div>
-              <div className="label">📖 Recitations</div>
-            </div>
-            <div className="stat">
-              <div className="value">{stats?.quran?.memorization ?? '–'}</div>
-              <div className="label">🧠 Memorizations</div>
+              <div className="label">All-time prayer check-ins</div>
             </div>
             <div className="stat">
               <div className="value">{stats?.totalMerits ?? '–'}</div>
-              <div className="label">🏅 Merits</div>
-            </div>
-          </div>
-
-          {/* Community group link, tucked under the stats in the right column. */}
-          <div className="card kiosk-community">
-            <div className="qr-box kiosk-community-qr">
-              <QRCodeSVG value={COMMUNITY.whatsappUrl} size={72} level="L" marginSize={0} />
-            </div>
-            <div className="kiosk-community-text">
-              <div className="kiosk-community-title">💬 Join our {COMMUNITY.label}</div>
-              <div className="kiosk-community-sub">Program updates &amp; announcements</div>
+              <div className="label">All-time merit points</div>
             </div>
           </div>
         </aside>
