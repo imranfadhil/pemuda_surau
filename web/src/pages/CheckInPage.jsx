@@ -30,11 +30,27 @@ export default function CheckInPage() {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
 
-  // Staff (teachers/AJK/admins) can scan ANY member's face and check them in,
-  // which is how a whole class is recorded quickly at the surau.
-  const canIdentify = can(user, 'identifyMembers');
-  const [staffMode, setStaffMode] = useState(false);
-  const [staffBusy, setStaffBusy] = useState(false);
+  // Any member with a registered phone can scan a registered member's face at
+  // the surau and check them in. The verified face is the proof of presence.
+  const canCheckInOthers = can(user, 'checkInOthers');
+  const [scanMode, setScanMode] = useState(false);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [showOthersTip, setShowOthersTip] = useState(() => {
+    try {
+      return localStorage.getItem('tip_checkin_others_dismissed') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  function dismissOthersTip() {
+    setShowOthersTip(false);
+    try {
+      localStorage.setItem('tip_checkin_others_dismissed', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   const [cameraOn, setCameraOn] = useState(false);
   const [status, setStatus] = useState('');
@@ -157,14 +173,14 @@ export default function CheckInPage() {
   }
 
   /**
-   * Staff flow: a face scan already identified the member, so check them in
-   * directly. The scan's descriptor + location are reused as the proof, so the
-   * server re-verifies the face against the selected member.
+   * Assisted check-in flow: a face scan already identified the member, so
+   * check them in directly. The scan's descriptor + location are reused as the
+   * proof, so the server re-verifies the face against the selected member.
    */
-  async function staffCheckIn({ member, descriptor, latitude, longitude, accuracy }) {
+  async function scanMemberCheckIn({ member, descriptor, latitude, longitude, accuracy }) {
     setError('');
     setResult(null);
-    setStaffBusy(true);
+    setScanBusy(true);
     setStatus(`Checking in ${member.fullName}…`);
     try {
       const res = await api.checkIn({
@@ -176,14 +192,14 @@ export default function CheckInPage() {
       });
       setResult({ ...res, memberName: member.fullName });
       setStatus('');
-      setStaffMode(false);
+      setScanMode(false);
       loadFamily();
       loadWindow();
     } catch (err) {
       setError(err.message);
       setStatus('');
     } finally {
-      setStaffBusy(false);
+      setScanBusy(false);
     }
   }
 
@@ -192,28 +208,50 @@ export default function CheckInPage() {
       <h1 className="page-title">Prayer check-in</h1>
       <p className="page-sub">Your prayer is detected automatically from the current time.</p>
 
-      {canIdentify && (
+      {canCheckInOthers && (
         <div className="card">
           <div className="row-between">
-            <h2 className="card-title" style={{ margin: 0 }}>👥 Staff check-in</h2>
+            <h2 className="card-title" style={{ margin: 0 }}>
+              👥 Check in someone else{' '}
+              {showOthersTip && <span className="badge" style={{ marginLeft: 6 }}>New</span>}
+            </h2>
             <button
               className="btn btn-sm btn-secondary"
               onClick={() => {
-                setStaffMode((v) => !v);
+                setScanMode((v) => !v);
                 setError('');
                 setResult(null);
               }}
             >
-              {staffMode ? 'Close' : 'Scan a member'}
+              {scanMode ? 'Close' : 'Scan a member'}
             </button>
           </div>
+          {showOthersTip && !scanMode && (
+            <div
+              className="alert alert-info"
+              style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+            >
+              <span>
+                Friend left their phone at home? You can now scan any registered member’s face at
+                the surau to check them in.
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={dismissOthersTip}
+                aria-label="Dismiss tip"
+              >
+                Got it
+              </button>
+            </div>
+          )}
           <p className="muted" style={{ margin: '6px 0 0' }}>
-            Scan any member's face to check them in — no need to select them first.
+            Scan any registered member's face at the surau to check them in.
           </p>
-          {staffMode && (
+          {scanMode && (
             <div style={{ marginTop: 12 }}>
-              {staffBusy && <div className="alert alert-info">{status}</div>}
-              <FaceScan onConfirmed={staffCheckIn} onCancel={() => setStaffMode(false)} />
+              {scanBusy && <div className="alert alert-info">{status}</div>}
+              <FaceScan onConfirmed={scanMemberCheckIn} onCancel={() => setScanMode(false)} />
             </div>
           )}
         </div>
@@ -296,8 +334,20 @@ export default function CheckInPage() {
         {error && <div className="alert alert-error">{error}</div>}
         {status && <div className="alert alert-info">{status}</div>}
         {result && (
-          <div className="alert alert-success">
-            {result.memberName ? (
+          <div className={`alert ${result.alreadyCheckedIn ? 'alert-info' : 'alert-success'}`}>
+            {result.alreadyCheckedIn ? (
+              result.memberName ? (
+                <>
+                  <strong>{result.memberName}</strong> is already checked in for{' '}
+                  <strong>{PRAYER_LABELS[result.attendance.prayer]}</strong>.
+                </>
+              ) : (
+                <>
+                  You are already checked in for{' '}
+                  <strong>{PRAYER_LABELS[result.attendance.prayer]}</strong>.
+                </>
+              )
+            ) : result.memberName ? (
               <>
                 Checked in <strong>{result.memberName}</strong> for{' '}
                 <strong>{PRAYER_LABELS[result.attendance.prayer]}</strong>! Confidence{' '}

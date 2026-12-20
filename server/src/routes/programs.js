@@ -554,9 +554,9 @@ router.delete(
  * position; the server matches the face against enrolled members, confirms the
  * device is inside the program's geofence, and only then records attendance.
  *
- * A member may check themselves in, a guardian may check in a dependent, and
- * staff with `identifyMembers` may check in any member (they scan the youth's
- * face at the venue, so the verified face is the proof of identity).
+ * Any member with a registered phone may check in themselves or another member
+ * at the venue — the verified face must match the target member, so the scan
+ * itself is the proof of identity.
  */
 router.post(
   '/:id/check-in',
@@ -608,22 +608,16 @@ router.post(
 
     const distanceFromVenue = assertWithinProgramGeofence(program, latitude, longitude, accuracy);
 
-    // Resolve who is being checked in.
+    // Resolve who is being checked in. Any authenticated member may check in
+    // another active member — the verified face below is the proof of presence.
     let targetUserId = req.user.sub;
     if (forUserId && forUserId !== req.user.sub) {
-      const isStaff = roleHasCapability(req.user.role, 'identifyMembers');
-      const { rows: targetRows } = await query(
-        isStaff
-          ? `SELECT id FROM users WHERE id = $1 AND is_active = TRUE`
-          : `SELECT id FROM users
-             WHERE id = $1 AND (guardian_id = $2 OR co_guardian_id = $2) AND is_active = TRUE`,
-        isStaff ? [forUserId] : [forUserId, req.user.sub],
+      const { rows: targetCheckRows } = await query(
+        `SELECT id FROM users WHERE id = $1 AND is_active = TRUE`,
+        [forUserId],
       );
-      if (!targetRows[0]) {
-        throw httpError(
-          403,
-          isStaff ? 'Member not found.' : 'You can only check in for your own dependents.',
-        );
+      if (!targetCheckRows[0]) {
+        throw httpError(403, 'Member not found.');
       }
       targetUserId = forUserId;
     }
@@ -660,16 +654,20 @@ router.post(
     // A check-in implies attendance, so create the join row if it is missing.
     // The program's bonus is SNAPSHOT onto the row now, so later edits to the
     // program never change points already earned.
+    // Only update an existing row if it has not been checked in yet, so a
+    // later accidental re-scan never overwrites the original check-in.
     const bonusPoints = Number(program.bonus_points ?? 0) || 0;
+    const verifiedBy = targetUserId === req.user.sub ? null : req.user.sub;
     const { rows } = await query(
       `INSERT INTO program_attendance
          (program_id, user_id, session_date, checked_in_at, method, face_score, latitude, longitude,
-          bonus_points)
-       VALUES ($1, $2, $3, now(), 'face', $4, $5, $6, $7)
+          verified_by, bonus_points)
+       VALUES ($1, $2, $3, now(), 'face', $4, $5, $6, $7, $8)
        ON CONFLICT (program_id, user_id, session_date)
        DO UPDATE SET checked_in_at = now(), method = 'face', face_score = EXCLUDED.face_score,
                      latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
-                     bonus_points = EXCLUDED.bonus_points
+                     verified_by = EXCLUDED.verified_by, bonus_points = EXCLUDED.bonus_points
+       WHERE program_attendance.checked_in_at IS NULL
        RETURNING *`,
       [
         program.id,
@@ -678,13 +676,26 @@ router.post(
         match.distance,
         latitude ?? null,
         longitude ?? null,
+        verifiedBy,
         bonusPoints,
       ],
     );
 
+    const alreadyCheckedIn = rows.length === 0;
+    let attendance = rows[0];
+    if (alreadyCheckedIn) {
+      const { rows: existingRows } = await query(
+        `SELECT * FROM program_attendance
+         WHERE program_id = $1 AND user_id = $2 AND session_date = $3`,
+        [program.id, match.user.id, sessionDate],
+      );
+      attendance = existingRows[0];
+    }
+
     res.json({
       ok: true,
-      attendance: rows[0],
+      alreadyCheckedIn,
+      attendance,
       memberName: target.full_name,
       confidence: Number((1 - match.distance).toFixed(3)),
       distance: Number(match.distance.toFixed(3)),

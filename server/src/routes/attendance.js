@@ -2,13 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { config } from '../config.js';
-import { requireAuth, requireAdmin, requireCapability } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler, httpError } from '../middleware/errors.js';
 import { isValidDescriptor, findBestMatch } from '../utils/face.js';
 import { withinGeofence, isValidCoordinate, formatDistance } from '../utils/geo.js';
 import { getCurrentWindow, getPrayerWindows, PRAYER_KEYS } from '../utils/prayerTimes.js';
 import { dateInTz } from '../utils/timezone.js';
-import { roleHasCapability } from '../utils/roles.js';
 
 const router = Router();
 
@@ -23,7 +22,9 @@ const checkInSchema = z.object({
   // Reported GPS accuracy in metres. Used to explain a failed geofence check
   // honestly (a coarse fix is not evidence the member is far away).
   accuracy: z.number().optional().nullable(),
-  // Optional: check in on behalf of a dependent (child) managed by the caller.
+  // Optional: check in on behalf of another member. Any member may do this —
+  // the verified face must still match the target, which is the real proof
+  // that the person is present at the surau.
   forUserId: z.string().uuid().optional(),
 });
 
@@ -124,18 +125,19 @@ router.get(
 );
 
 /**
- * Staff: identify a member from a live face scan (1-to-many).
+ * Identify a member from a live face scan (1-to-many).
  *
- * Used by teachers/AJK to scan a youth's face at the surau and get a
- * *suggestion* of who it is. The client must confirm before recording
- * anything, so a false match can never silently mis-attribute activity.
+ * Any member can scan a youth's face at the surau and get a *suggestion* of
+ * who it is. The client must confirm before recording anything, so a false
+ * match can never silently mis-attribute activity. The response carries only a
+ * name and a confidence score — browsing the member list stays staff-only
+ * (`viewMembers`).
  *
  * Returns the best match plus the runner-up (for confidence display).
  */
 router.post(
   '/identify',
   requireAuth,
-  requireCapability('identifyMembers'),
   asyncHandler(async (req, res) => {
     const parsed = identifySchema.safeParse(req.body);
     if (!parsed.success) throw httpError(400, 'Invalid identify payload');
@@ -143,7 +145,7 @@ router.post(
 
     if (!isValidDescriptor(descriptor)) throw httpError(400, 'Invalid face descriptor');
 
-    // Staff must also be at the surau when scanning.
+    // Anyone scanning must also be at the surau.
     const distanceFromSurau = assertWithinGeofence(latitude, longitude, accuracy);
 
     const { rows: candidates } = await query(
@@ -207,27 +209,17 @@ router.post(
     // diagnostics below.
     const distanceFromSurau = assertWithinGeofence(latitude, longitude, accuracy);
 
-    // A guardian may check in on behalf of a dependent (child) they manage.
-    // Staff (teachers/AJK/admins) may check in ANY member — they scan a youth's
-    // face at the surau, so the verified face is the proof of identity.
+    // Any member may check in on behalf of someone else — a parent for their
+    // child, a youth for a friend who left their phone at home, an AJK for a
+    // whole class. The verified face must still match the target member, so
+    // the scan itself is the proof that the person is present.
     let targetUserId = req.user.sub;
     if (forUserId && forUserId !== req.user.sub) {
-      const isStaff = roleHasCapability(req.user.role, 'identifyMembers');
-      const { rows: depRows } = await query(
-        isStaff
-          ? `SELECT id FROM users WHERE id = $1 AND is_active = TRUE`
-          : `SELECT id FROM users
-             WHERE id = $1 AND (guardian_id = $2 OR co_guardian_id = $2) AND is_active = TRUE`,
-        isStaff ? [forUserId] : [forUserId, req.user.sub],
+      const { rows: targetRows } = await query(
+        `SELECT id FROM users WHERE id = $1 AND is_active = TRUE`,
+        [forUserId],
       );
-      if (!depRows[0]) {
-        throw httpError(
-          403,
-          isStaff
-            ? 'Member not found.'
-            : 'You can only check in for your own dependents.',
-        );
-      }
+      if (!targetRows[0]) throw httpError(403, 'Member not found.');
       targetUserId = forUserId;
     }
 
@@ -282,17 +274,42 @@ router.post(
 
     const date = todayInTimezone();
     const { rows } = await query(
-      `INSERT INTO attendance (user_id, prayer, attendance_date, method, face_score, latitude, longitude)
-       VALUES ($1, $2, $3, 'face', $4, $5, $6)
-       ON CONFLICT (user_id, prayer, attendance_date)
-       DO UPDATE SET checked_in_at = now(), face_score = EXCLUDED.face_score
+      // When someone checks in on behalf of another member, record who did it
+      // so admins can audit unusual patterns (e.g. one member checking in a
+      // whole group every day). DO NOTHING preserves the original check-in
+      // timestamp and verified_by so a later accidental re-scan never
+      // overwrites a self check-in or earlier audit record.
+      `INSERT INTO attendance (user_id, prayer, attendance_date, method, face_score, latitude, longitude, verified_by)
+       VALUES ($1, $2, $3, 'face', $4, $5, $6, $7)
+       ON CONFLICT (user_id, prayer, attendance_date) DO NOTHING
        RETURNING *`,
-      [match.user.id, prayer, date, match.distance, latitude ?? null, longitude ?? null],
+      [
+        match.user.id,
+        prayer,
+        date,
+        match.distance,
+        latitude ?? null,
+        longitude ?? null,
+        // Only set when checking in for someone else; self check-ins stay null.
+        targetUserId === req.user.sub ? null : req.user.sub,
+      ],
     );
+
+    const alreadyCheckedIn = rows.length === 0;
+    let attendance = rows[0];
+    if (alreadyCheckedIn) {
+      const { rows: existingRows } = await query(
+        `SELECT * FROM attendance
+         WHERE user_id = $1 AND prayer = $2 AND attendance_date = $3`,
+        [match.user.id, prayer, date],
+      );
+      attendance = existingRows[0];
+    }
 
     res.json({
       ok: true,
-      attendance: rows[0],
+      alreadyCheckedIn,
+      attendance,
       confidence: Number((1 - match.distance).toFixed(3)),
       distance: Number(match.distance.toFixed(3)),
       // Diagnostics: how far the device reported being, and how precise that

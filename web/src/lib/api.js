@@ -30,9 +30,10 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     const message = data?.error || `Request failed (${res.status})`;
     const err = new Error(message);
     err.status = res.status;
-    // Machine-readable hint from the server (e.g. REGISTRATION_TOO_FAR).
+    // Machine-readable hint from the server (e.g. REGISTRATION_TOO_FAR, DUPLICATE_CANDIDATES).
     err.code = data?.code;
     err.retryAfterMinutes = data?.retryAfterMinutes;
+    err.candidates = data?.candidates;
     throw err;
   }
   return data;
@@ -62,6 +63,11 @@ export const api = {
     request(`/users/me/dependents/${id}/co-guardian`, { method: 'POST', body: { phone } }),
   deleteDependent: (id) => request(`/users/me/dependents/${id}`, { method: 'DELETE' }),
   listUsers: () => request('/users'),
+  staffRegisterMember: (payload) => request('/users/dependents', { method: 'POST', body: payload }),
+  linkMemberGuardian: (id, guardianPhone) =>
+    request(`/users/${id}/guardian`, { method: 'PATCH', body: { guardianPhone } }),
+  enrollMemberFace: (id, descriptor) =>
+    request(`/users/${id}/face`, { method: 'POST', body: { descriptor } }),
   setUserActive: (id, isActive) => request(`/users/${id}/active`, { method: 'PATCH', body: { isActive } }),
   setUserRole: (id, role) => request(`/users/${id}/role`, { method: 'PATCH', body: { role } }),
   generateLoginCode: (id) => request(`/users/${id}/login-code`, { method: 'POST' }),

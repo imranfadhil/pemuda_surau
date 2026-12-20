@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth.jsx';
 import DataTable from '../components/DataTable.jsx';
 import MemberPicker from '../components/MemberPicker.jsx';
 import ProgramsAdmin from '../components/ProgramsAdmin.jsx';
+import StaffRegisterMember from '../components/StaffRegisterMember.jsx';
 import { duplicateNameKeys, nameKey } from '../lib/members.js';
 import {
   PRAYERS, PRAYER_LABELS, todayISO, formatDate, formatDateTime, ROLES, ROLE_LABELS, can,
@@ -363,6 +364,8 @@ export default function AdminPage() {
       </div>
 
       {tab === 'members' && isAdmin && (
+        <>
+        <StaffRegisterMember onRegistered={() => loadUsers()} />
         <div className="card">
           <h2 className="card-title">Members ({users.length})</h2>
           <DataTable
@@ -374,6 +377,7 @@ export default function AdminPage() {
             emptyMessage="No members yet."
           />
         </div>
+        </>
       )}
 
       {tab === 'attendance' && canAttendance && (

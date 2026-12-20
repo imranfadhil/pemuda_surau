@@ -752,6 +752,116 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /users/dependents:
+    post:
+      tags: [Users]
+      summary: Register a member on behalf of another parent (staff)
+      description: >
+        Requires `registerMembers` capability (`ajk`, `teacher`, `admin`).
+        Searches all active members (including dependents) for a normalised
+        name match before creating; returns `409 DUPLICATE_CANDIDATES` unless
+        `confirmDuplicate: true`. If `guardianPhone` is unregistered, creates
+        a placeholder parent account so the parent inherits the child on login.
+      x-capability: registerMembers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, birthDate, gender]
+              properties:
+                fullName: { type: string, minLength: 2, maxLength: 120 }
+                birthDate: { type: string, format: date }
+                gender: { type: string, enum: [male, female] }
+                guardianPhone: { type: string, nullable: true }
+                confirmDuplicate: { type: boolean }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  member: { $ref: '#/components/schemas/User' }
+                  guardian: { $ref: '#/components/schemas/User', nullable: true }
+                  guardianCreated: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: Duplicate candidate(s) found (`code: DUPLICATE_CANDIDATES`)
+
+  /users/{id}/guardian:
+    patch:
+      tags: [Users]
+      summary: Link an existing member to a guardian by phone (staff)
+      description: >
+        Requires `registerMembers` capability. Creates a placeholder parent
+        account if the phone number is not yet registered.
+      x-capability: registerMembers
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guardianPhone]
+              properties:
+                guardianPhone: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  member: { $ref: '#/components/schemas/User' }
+                  guardian: { $ref: '#/components/schemas/User' }
+                  guardianCreated: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /users/{id}/face:
+    post:
+      tags: [Users]
+      summary: Enroll a member's face descriptor (staff)
+      description: Requires `registerMembers` capability.
+      x-capability: registerMembers
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [descriptor]
+              properties:
+                descriptor:
+                  type: array
+                  items: { type: number }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /users:
     get:
       tags: [Users]

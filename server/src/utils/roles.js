@@ -7,8 +7,13 @@
  *   teacher - prayer check-in + Quran (recitation/memorization) + merits
  *             (may also record Quran for members from anywhere - see
  *             `logQuranOffsite`)
- *   ajk     - prayer check-in + merits
+ * ajk     - prayer check-in + merits + registering members for others
  *   youth   - basic member (prayer check-in only)
+ *
+ * Every role may check in ANY member by face scan (`checkInOthers`): the
+ * verified face is the proof of identity, so the scan itself is the
+ * authorisation. `registerMembers` (AJK/admin) covers creating accounts on
+ * behalf of others, e.g. a youth whose parent is not at the surau.
  *
  * Capabilities are the single source of truth for what a role may do. Both the
  * server middleware and the client (via `publicUser.capabilities`) use the same
@@ -36,23 +41,34 @@ export const CAPABILITIES = {
     'manageDependents',
     'viewMembers',
     'identifyMembers',
+    'registerMembers',
     'checkIn',
+    'checkInOthers',
   ],
-  parent: ['manageDependents', 'checkIn'],
+  parent: ['manageDependents', 'checkIn', 'checkInOthers'],
   teacher: [
     'manageQuran',
     'logQuranOffsite',
     'manageMerits',
     'viewMembers',
     'identifyMembers',
+    'registerMembers',
     'checkIn',
+    'checkInOthers',
   ],
-  ajk: ['manageMerits', 'viewMembers', 'identifyMembers', 'checkIn'],
+  ajk: [
+    'manageMerits',
+    'viewMembers',
+    'identifyMembers',
+    'registerMembers',
+    'checkIn',
+    'checkInOthers',
+  ],
   // Every member may manage their OWN dependents (children). The dependents
   // routes are scoped to the caller, so this is not a privilege escalation —
   // it just means a newly registered member can add their children without an
   // admin having to promote them to `parent` first.
-  youth: ['manageDependents', 'checkIn'],
+  youth: ['manageDependents', 'checkIn', 'checkInOthers'],
 };
 
 export function capabilitiesFor(role) {
