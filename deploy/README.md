@@ -1,35 +1,59 @@
 # Deploying to DigitalOcean (doctl)
 
-Batch scripts that provision and manage the Pemuda Surau Al-Abqori droplet entirely through
-**`doctl`** — no need to look up or paste an IP address. The scripts create the droplet,
-resolve its public IP automatically, push the code, and can destroy everything when done.
+Windows (`.bat`) and Linux (`.sh`) scripts that provision and manage the Pemuda Surau
+Al-Abqori droplet entirely through **`doctl`** — no need to look up or paste an IP address.
+The scripts create the droplet, resolve its public IP automatically, push the code, and can
+destroy everything when done.
+
+## Folder layout
+
+```text
+deploy/
+  configure-env.sh    Shared remote script (patches droplet .env over SSH)
+  userdata.sh         Shared DigitalOcean cloud-init script
+  windows/            Windows batch scripts (*.bat, seed-config.ps1, config.bat)
+  linux/              Linux bash scripts (*.sh, config.sh)
+```
 
 ## Prerequisites
 
 - `doctl` installed and authenticated: `doctl auth init`
   (install: https://docs.digitalocean.com/reference/doctl/how-to/install/)
-- OpenSSH `ssh`, `scp`, `ssh-keygen` on PATH (built into Windows 10/11)
-- `tar` (built into Windows 10/11)
+- **Windows:** OpenSSH (`ssh`, `scp`, `ssh-keygen`) and `tar` on PATH (built into Windows 10/11)
+- **Linux:** `bash`, OpenSSH (`ssh`, `scp`, `ssh-keygen`), `tar`, and `openssl` (optional, for encrypted backup pulls)
 
 ## Setup
 
-1. Create `config.bat` — either let the scripts seed it from your `.env`, or copy the
-   template manually:
+### Windows (`deploy/windows/`)
+
+1. Create `config.bat` — either let the scripts seed it from your `.env`, or copy `config.example.bat`:
    ```bat
-   seed-config.bat          REM generate config.bat, pre-filled from ..\.env
+   cd deploy\windows
+   seed-config.bat          REM generate config.bat, pre-filled from ..\..\.env
    ```
    `deploy.bat` and `sync.bat` also run this automatically if `config.bat` is missing.
-2. Review `config.bat` and set the infrastructure values that can't come from `.env`
+2. Review `deploy\windows\config.bat` and set the infrastructure values that can't come from `.env`
    (at minimum `ADMIN_PHONES`, and `DOMAIN` if you have one).
 
-`config.bat` is gitignored, so your secrets stay local.
+### Linux (`deploy/linux/`)
+
+1. Create `config.sh` — either let the scripts seed it from your `.env`, or copy `config.example.sh`:
+   ```bash
+   cd deploy/linux
+   ./seed-config.sh         # generate config.sh, pre-filled from ../../.env
+   ```
+   `deploy.sh` also runs this automatically if `config.sh` is missing.
+2. Review `deploy/linux/config.sh` and set the infrastructure values that can't come from `.env`
+   (at minimum `ADMIN_PHONES`, and `DOMAIN` if you have one).
+
+Both `deploy/windows/config.bat` and `deploy/linux/config.sh` are gitignored, so your secrets stay local.
 
 ### Seeding from `.env`
 
-`seed-config.bat` reads the project `.env` and pre-fills the matching app-level settings,
-so you don't type them twice:
+`seed-config.bat` / `seed-config.sh` reads the project `.env` and pre-fills the matching
+app-level settings, so you don't type them twice:
 
-| `config.bat` | from `.env` |
+| `config.bat` / `config.sh` | from `.env` |
 | --- | --- |
 | `ADMIN_PHONES` | `ADMIN_PHONES` |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` | same names |
@@ -38,22 +62,24 @@ so you don't type them twice:
 | `DOMAIN` | derived from `PUBLIC_URL` |
 
 Infrastructure settings (`PROJECT_NAME`, `REGION`, `SIZE`, `IMAGE`, SSH key) keep the
-template defaults. Regenerate at any time with `seed-config.bat -Force`.
+template defaults. Regenerate at any time with `seed-config.bat -Force` (Windows) or
+`./seed-config.sh --force` (Linux).
 
 ## Scripts
 
-| Script | What it does |
-| --- | --- |
-| `deploy.bat` | Create droplet (if needed) → push code → start stack |
-| `sync.bat` | Push code changes and restart (keeps server `.env`) |
-| `sync.bat --restart` | Push code and force a Docker rebuild |
-| `seed-config.bat` | Generate `config.bat` from `.env` (`-Force` to regenerate) |
-| `backup.bat` | Manage database backups (`--pull`, `--latest`, `--list`, `--restore`, `--logs`) |
-| `simulate.bat` | Seed / clear demo data (`--clear`, `--status`, `--total`, `--teachers`, `--ajk`, `--days`) |
-| `destroy.bat` | Delete the droplet and the DO SSH key (prompts twice; see [Shared droplets](#shared-droplets)) |
+| Windows (`deploy/windows/`) | Linux (`deploy/linux/`) | What it does |
+| --- | --- | --- |
+| `deploy.bat` | `deploy.sh` | Create droplet (if needed) → push code → start stack |
+| `sync.bat` | `sync.sh` | Push code changes and restart (keeps server `.env`) |
+| `sync.bat --restart` | `sync.sh --restart` | Push code and force a Docker rebuild |
+| `seed-config.bat` | `seed-config.sh` | Generate `config.bat` / `config.sh` from `.env` (`-Force` / `--force` to regenerate) |
+| `backup.bat` | `backup.sh` | Manage database backups (`--pull`, `--latest`, `--list`, `--restore`, `--logs`) |
+| `simulate.bat` | `simulate.sh` | Seed / clear demo data (`--clear`, `--status`, `--total`, `--teachers`, `--ajk`, `--days`) |
+| `destroy.bat` | `destroy.sh` | Delete the droplet and the DO SSH key (prompts twice; see [Shared droplets](#shared-droplets)) |
 
 ## Typical workflow
 
+Windows (`deploy\windows\`):
 ```bat
 REM First time (creates the droplet)
 deploy.bat
@@ -66,6 +92,21 @@ sync.bat --restart
 
 REM Tear everything down
 destroy.bat
+```
+
+Linux (`deploy/linux/`):
+```bash
+# First time (creates the droplet)
+./deploy.sh
+
+# After changing code
+./sync.sh
+
+# Force a full rebuild
+./sync.sh --restart
+
+# Tear everything down
+./destroy.sh
 ```
 
 ## Backups
@@ -177,7 +218,7 @@ webhook re-registration needed.
 | `OTP_CHANNEL` | `telegram` (free), `sms` (paid), or `console` |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` | Telegram bot credentials |
 | `SMS_PROVIDER` / `SMS_API_KEY` / `SMS_SENDER_ID` | SMS settings (only when `OTP_CHANNEL=sms`) |
-| `LOCAL_BACKUP_DIR` | Where `backup.bat --pull` saves dumps (`%USERPROFILE%\pemuda-surau-backups`) |
+| `LOCAL_BACKUP_DIR` | Where `backup.bat` / `backup.sh --pull` saves dumps (`%USERPROFILE%\pemuda-surau-backups` / `$HOME/pemuda-surau-backups`) |
 | `BACKUP_ENCRYPT_PASSPHRASE` | Optional; encrypts pulled dumps (AES-256). Blank = plain dumps |
 
 ## Troubleshooting

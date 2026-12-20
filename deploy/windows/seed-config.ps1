@@ -1,5 +1,5 @@
 <#
-  seed-config.ps1 - create deploy\config.bat from config.example.bat,
+  seed-config.ps1 - create deploy\windows\config.bat from config.example.bat,
   pre-filling app-level values from the project .env file.
 
   Usage:
@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $deployDir = $PSScriptRoot
-$envFile   = Join-Path $deployDir '..\.env'
+$envFile   = Join-Path $deployDir '..\..\.env'
 $template  = Join-Path $deployDir 'config.example.bat'
 $outFile   = Join-Path $deployDir 'config.bat'
 

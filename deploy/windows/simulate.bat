@@ -21,6 +21,7 @@ if not exist "config.bat" (
   echo [simulate] config.bat not found. Run deploy.bat first.
   exit /b 1
 )
+set PUBLIC_IP=
 call config.bat
 
 REM -- Parse args ------------------------------------------------------
@@ -45,13 +46,21 @@ goto :parse
 :parsed
 
 REM -- Resolve public IP ----------------------------------------------
-set PUBLIC_IP=
-if exist "%TEMP%\%PROJECT_NAME%-do-ip.txt" set /p PUBLIC_IP=<"%TEMP%\%PROJECT_NAME%-do-ip.txt"
+REM Order: config.bat PUBLIC_IP -> deploy/<project>-do-ip.txt -> deploy/windows/<project>-do-ip.txt -> %TEMP% -> doctl
+if "%PUBLIC_IP%"=="" if exist "%~dp0..\%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%~dp0..\%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
+if "%PUBLIC_IP%"=="" if exist "%~dp0%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%~dp0%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
+if "%PUBLIC_IP%"=="" if exist "%TEMP%\%PROJECT_NAME%-do-ip.txt" (
+    for /f "usebackq tokens=1" %%i in ("%TEMP%\%PROJECT_NAME%-do-ip.txt") do set PUBLIC_IP=%%i
+)
 if "%PUBLIC_IP%"=="" (
     for /f %%i in ('doctl compute droplet get %DROPLET_NAME% --format PublicIPv4 --no-header 2^>nul') do set PUBLIC_IP=%%i
 )
 if "%PUBLIC_IP%"=="" (
-    echo [ERROR] No droplet IP found. Run deploy.bat first.
+    echo [ERROR] No droplet IP found. Run deploy.bat first, or place the IP in deploy\%PROJECT_NAME%-do-ip.txt.
     exit /b 1
 )
 
