@@ -54,6 +54,15 @@ const promoteSchema = z.object({
   phone: z.string().min(8).max(20),
 });
 
+const adminUpdateUserSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal('')),
+  gender: z.enum(['male', 'female']).optional().nullable().or(z.literal('')),
+  address: z.string().trim().max(300).optional().nullable(),
+  phone: z.string().trim().max(20).optional().nullable(),
+  guardianPhone: z.string().trim().max(20).optional().nullable(),
+});
+
 /** Update own profile. */
 router.put(
   '/me',
@@ -505,7 +514,7 @@ router.get(
   requireCapability('viewMembers'),
   asyncHandler(async (req, res) => {
     const { rows } = await query(
-      `SELECT u.*, g.full_name AS guardian_name, cg.full_name AS co_guardian_name
+      `SELECT u.*, g.full_name AS guardian_name, g.phone AS guardian_phone, cg.full_name AS co_guardian_name
        FROM users u
        LEFT JOIN users g ON g.id = u.guardian_id
        LEFT JOIN users cg ON cg.id = u.co_guardian_id
@@ -515,9 +524,149 @@ router.get(
       users: rows.map((row) => ({
         ...publicUser(row),
         guardianName: row.guardian_name || null,
+        guardianPhone: row.guardian_phone || null,
         coGuardianName: row.co_guardian_name || null,
       })),
     });
+  }),
+);
+
+/**
+ * Admin: update any member's profile details (name, DOB, gender, phone,
+ * address, and optionally guardian link). Useful for fixing "New Member"
+ * placeholder parent names, typos, phone changes, or re-linking dependents.
+ */
+router.put(
+  '/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const parsed = adminUpdateUserSchema.safeParse(req.body);
+    if (!parsed.success) throw httpError(400, 'Invalid member details');
+
+    const { rows: targetRows } = await query('SELECT * FROM users WHERE id = $1', [req.params.id]);
+    const target = targetRows[0];
+    if (!target) throw httpError(404, 'Member not found');
+
+    const { fullName, birthDate, gender, address, phone, guardianPhone } = parsed.data;
+    const nextBirthDate = birthDate ? birthDate : null;
+    const nextGender = gender ? gender : null;
+    const nextAddress = address && address.length > 0 ? address : null;
+
+    // Resolve phone update (when provided).
+    let nextPhone = target.phone;
+    if (phone !== undefined) {
+      const trimmedPhone = (phone || '').trim();
+      if (!trimmedPhone) {
+        nextPhone = null;
+      } else {
+        const canonical = canonicalPhone(trimmedPhone);
+        if (canonical.length < 8 || canonical.length > 20) {
+          throw httpError(400, 'Please enter a valid phone number.');
+        }
+        const { rows: conflict } = await query(
+          `SELECT id FROM users WHERE phone = ANY($1::text[]) AND id <> $2`,
+          [phoneVariants(canonical), target.id],
+        );
+        if (conflict[0]) {
+          throw httpError(409, 'That phone number is already registered to another account.');
+        }
+        nextPhone = canonical;
+      }
+    }
+
+    // Resolve guardian update (when provided).
+    let nextGuardianId = target.guardian_id;
+    let guardian = null;
+    let guardianCreated = false;
+    if (guardianPhone !== undefined) {
+      const trimmedGuardian = (guardianPhone || '').trim();
+      if (!trimmedGuardian) {
+        nextGuardianId = null;
+      } else {
+        const { rows: depCountRows } = await query(
+          `SELECT COUNT(*)::int AS count FROM users WHERE guardian_id = $1`,
+          [target.id],
+        );
+        if (depCountRows[0].count > 0) {
+          throw httpError(
+            400,
+            'This member has dependents of their own and cannot be linked under another guardian.',
+          );
+        }
+        const resolved = await resolveOrCreateGuardian(trimmedGuardian, target.id);
+        guardian = resolved.guardian;
+        guardianCreated = resolved.guardianCreated;
+        nextGuardianId = guardian.id;
+      }
+    }
+
+    // Prevent stripping the phone from a non-dependent account that previously had one
+    // (otherwise the account has no way to log in and no guardian).
+    if (!nextPhone && !nextGuardianId && target.phone) {
+      throw httpError(
+        400,
+        'A standalone member must keep a phone number unless linked to a guardian.',
+      );
+    }
+
+    const { rows } = await query(
+      `UPDATE users
+       SET full_name = $1,
+           birth_date = $2,
+           gender = $3,
+           address = $4,
+           phone = $5,
+           guardian_id = $6,
+           updated_at = now()
+       WHERE id = $7
+       RETURNING *`,
+      [fullName, nextBirthDate, nextGender, nextAddress, nextPhone, nextGuardianId, target.id],
+    );
+
+    res.json({
+      user: publicUser(rows[0]),
+      guardian: guardian ? publicUser(guardian) : null,
+      guardianCreated,
+    });
+  }),
+);
+
+/**
+ * Admin: permanently delete a member.
+ *
+ * Guardrails:
+ * - An admin cannot delete themselves.
+ * - A guardian with dependents cannot be deleted until their dependents are
+ *   re-linked or removed first (since users.guardian_id uses ON DELETE CASCADE).
+ */
+router.delete(
+  '/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { rows: targetRows } = await query('SELECT * FROM users WHERE id = $1', [req.params.id]);
+    const target = targetRows[0];
+    if (!target) throw httpError(404, 'Member not found');
+
+    if (target.id === req.user.sub) {
+      throw httpError(400, 'You cannot delete your own admin account.');
+    }
+
+    const { rows: depCountRows } = await query(
+      `SELECT COUNT(*)::int AS count FROM users WHERE guardian_id = $1`,
+      [target.id],
+    );
+    const depCount = depCountRows[0].count;
+    if (depCount > 0) {
+      throw httpError(
+        409,
+        `This member still has ${depCount} dependent${depCount === 1 ? '' : 's'}. Re-link or remove their dependents first, or deactivate this account instead.`,
+      );
+    }
+
+    await query('DELETE FROM users WHERE id = $1', [target.id]);
+    res.json({ ok: true });
   }),
 );
 

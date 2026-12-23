@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
+import AddressAutocomplete from '../components/AddressAutocomplete.jsx';
 import DataTable from '../components/DataTable.jsx';
+import { FaceTips, useFaceFeedback } from '../components/FaceTips.jsx';
 import MemberPicker from '../components/MemberPicker.jsx';
 import ProgramsAdmin from '../components/ProgramsAdmin.jsx';
 import StaffRegisterMember from '../components/StaffRegisterMember.jsx';
+import {
+  startCamera, stopCamera, captureEnrollmentDescriptor, loadModels,
+} from '../lib/face.js';
 import { duplicateNameKeys, nameKey } from '../lib/members.js';
 import {
   PRAYERS, PRAYER_LABELS, todayISO, formatDate, formatDateTime, ROLES, ROLE_LABELS, can,
@@ -32,6 +37,42 @@ export default function AdminPage() {
   const [notice, setNotice] = useState('');
   const [loginCode, setLoginCode] = useState(null);
   const [codeBusy, setCodeBusy] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState('');
+
+  // Admin edit-member state.
+  const editCardRef = useRef(null);
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({
+    fullName: '',
+    birthDate: '',
+    gender: '',
+    phone: '',
+    address: '',
+    guardianPhone: '',
+  });
+  const [editBusy, setEditBusy] = useState(false);
+
+  // Admin face enrollment state (one member at a time, rear camera).
+  const faceCardRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [enrolling, setEnrolling] = useState(null);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [faceStatus, setFaceStatus] = useState('');
+  const [faceBusy, setFaceBusy] = useState(false);
+  const feedback = useFaceFeedback(videoRef, cameraOn, { enabled: !faceBusy });
+
+  useEffect(() => () => stopCamera(streamRef.current), []);
+  useEffect(() => {
+    if (tab !== 'members') {
+      stopCamera(streamRef.current);
+      streamRef.current = null;
+      setCameraOn(false);
+      setEnrolling(null);
+      setFaceStatus('');
+      setEditing(null);
+    }
+  }, [tab]);
 
   function loadUsers() {
     api.listUsers().then((d) => setUsers(d.users)).catch((e) => setError(e.message));
@@ -46,9 +87,9 @@ export default function AdminPage() {
     if (canAttendance) loadDay();
   }, [date, canAttendance]);
 
-  async function toggleActive(user) {
+  async function toggleActive(target) {
     try {
-      await api.setUserActive(user.id, !user.isActive);
+      await api.setUserActive(target.id, !target.isActive);
       loadUsers();
     } catch (err) {
       setError(err.message);
@@ -67,17 +108,164 @@ export default function AdminPage() {
     }
   }
 
-  async function generateCode(user) {
+  async function generateCode(target) {
     setError('');
     setNotice('');
-    setCodeBusy(user.id);
+    setCodeBusy(target.id);
     try {
-      const res = await api.generateLoginCode(user.id);
+      const res = await api.generateLoginCode(target.id);
       setLoginCode(res);
     } catch (err) {
       setError(err.message);
     } finally {
       setCodeBusy('');
+    }
+  }
+
+  function startEdit(target) {
+    closeFaceEnroll();
+    setError('');
+    setNotice('');
+    setEditing(target);
+    setEditForm({
+      fullName: target.fullName || '',
+      birthDate: target.birthDate || '',
+      gender: target.gender || '',
+      phone: target.phone || '',
+      address: target.address || '',
+      guardianPhone: target.guardianPhone || '',
+    });
+    requestAnimationFrame(() => {
+      editCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+  }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editing) return;
+    setError('');
+    setNotice('');
+    setEditBusy(true);
+    try {
+      const payload = {
+        fullName: editForm.fullName.trim(),
+        birthDate: editForm.birthDate || null,
+        gender: editForm.gender || null,
+        phone: editForm.phone.trim() || null,
+        address: editForm.address.trim() || null,
+      };
+      // Only send guardianPhone when it actually changed from what was loaded,
+      // so editing a parent's name/phone never touches guardian_id.
+      const prevGuardianPhone = (editing.guardianPhone || '').trim();
+      const nextGuardianPhone = editForm.guardianPhone.trim();
+      if (nextGuardianPhone !== prevGuardianPhone) {
+        payload.guardianPhone = nextGuardianPhone || null;
+      }
+      const res = await api.adminUpdateUser(editing.id, payload);
+      const guardianMsg = res.guardian
+        ? res.guardianCreated
+          ? ` Linked to new placeholder parent (${res.guardian.phone}).`
+          : ` Linked to parent ${res.guardian.fullName} (${res.guardian.phone}).`
+        : '';
+      setNotice(`Updated ${res.user.fullName}.${guardianMsg}`);
+      setEditing(null);
+      loadUsers();
+    } catch (err) {
+      setError(err.message || 'Could not update member.');
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  function closeFaceEnroll() {
+    stopCamera(streamRef.current);
+    streamRef.current = null;
+    setCameraOn(false);
+    setEnrolling(null);
+    setFaceStatus('');
+  }
+
+  async function startFaceEnroll(target) {
+    setEditing(null);
+    setError('');
+    setNotice('');
+    stopCamera(streamRef.current);
+    streamRef.current = null;
+    setCameraOn(false);
+    setEnrolling(target);
+    setFaceStatus('Loading face models…');
+    requestAnimationFrame(() => {
+      faceCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    try {
+      await loadModels();
+      if (!videoRef.current) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      setFaceStatus('Opening rear camera…');
+      streamRef.current = await startCamera(videoRef.current, 'environment');
+      setCameraOn(true);
+      setFaceStatus(`Center ${target.fullName}’s face and tap Capture.`);
+    } catch (err) {
+      setError(`Camera error: ${err.message}`);
+      setFaceStatus('');
+      setEnrolling(null);
+    }
+  }
+
+  async function captureFace() {
+    if (!enrolling || !videoRef.current) return;
+    setError('');
+    setFaceBusy(true);
+    setFaceStatus('Starting — hold still…');
+    try {
+      const result = await captureEnrollmentDescriptor(videoRef.current, {
+        shots: 5,
+        onProgress: (done, total) => setFaceStatus(`Hold still… ${done + 1} of ${total}`),
+      });
+      if (!result) {
+        setFaceStatus('No face detected. Improve the lighting and centre the face, then try again.');
+        return;
+      }
+      setFaceStatus('Saving face…');
+      await api.enrollMemberFace(enrolling.id, result.descriptor);
+      setNotice(
+        result.clean >= 2
+          ? `${enrolling.fullName}’s face enrolled successfully!`
+          : `${enrolling.fullName}’s face enrolled, but scan quality was low. Consider re-enrolling in better light.`,
+      );
+      closeFaceEnroll();
+      loadUsers();
+    } catch (err) {
+      setError(err.message || 'Could not enroll face.');
+      setFaceStatus('');
+    } finally {
+      setFaceBusy(false);
+    }
+  }
+
+  async function removeUser(target) {
+    const ok = window.confirm(
+      `Permanently delete ${target.fullName}?\n\nThis will also wipe all their attendance, Quran, and merit records and cannot be undone.\n\nIf you want to keep their history, cancel and use Deactivate instead.`,
+    );
+    if (!ok) return;
+    setError('');
+    setNotice('');
+    setDeleteBusy(target.id);
+    try {
+      await api.deleteUser(target.id);
+      if (editing?.id === target.id) setEditing(null);
+      if (enrolling?.id === target.id) closeFaceEnroll();
+      setNotice(`Deleted ${target.fullName}.`);
+      loadUsers();
+    } catch (err) {
+      setError(err.message || 'Could not delete member.');
+    } finally {
+      setDeleteBusy('');
     }
   }
 
@@ -230,6 +418,26 @@ export default function AdminPage() {
           <div className="row-btns">
             <button
               className="btn btn-sm btn-secondary"
+              onClick={() => startEdit(u)}
+            >
+              Edit
+            </button>
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={!u.isActive}
+              title={
+                u.isActive
+                  ? u.hasFace
+                    ? 'Re-enroll face using rear camera'
+                    : 'Enroll face using rear camera'
+                  : 'Activate account first to enroll face'
+              }
+              onClick={() => startFaceEnroll(u)}
+            >
+              {u.hasFace ? 'Re-enroll' : 'Face'}
+            </button>
+            <button
+              className="btn btn-sm btn-secondary"
               disabled={codeBusy === u.id || !u.phone}
               title={
                 u.phone
@@ -246,12 +454,24 @@ export default function AdminPage() {
             >
               {u.isActive ? 'Deactivate' : 'Activate'}
             </button>
+            <button
+              className="btn btn-sm btn-danger"
+              disabled={deleteBusy === u.id || u.id === user?.id}
+              title={
+                u.id === user?.id
+                  ? 'You cannot delete your own account'
+                  : 'Permanently delete member'
+              }
+              onClick={() => removeUser(u)}
+            >
+              {deleteBusy === u.id ? '…' : 'Delete'}
+            </button>
           </div>
         ),
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [codeBusy, duplicateNames],
+    [codeBusy, deleteBusy, duplicateNames, user?.id],
   );
 
   // Daily attendance table columns.
@@ -366,6 +586,159 @@ export default function AdminPage() {
       {tab === 'members' && isAdmin && (
         <>
         <StaffRegisterMember onRegistered={() => loadUsers()} />
+
+        {editing && (
+          <form className="card" ref={editCardRef} onSubmit={saveEdit}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Edit member — {editing.fullName}
+              </h2>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={cancelEdit}>
+                Cancel
+              </button>
+            </div>
+
+            <div className="field">
+              <label htmlFor="admin-edit-name">Full name</label>
+              <input
+                id="admin-edit-name"
+                value={editForm.fullName}
+                onChange={(e) => setEditForm((f) => ({ ...f, fullName: e.target.value }))}
+                required
+              />
+            </div>
+
+            <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+              <div className="field" style={{ flex: 1, minWidth: 160 }}>
+                <label htmlFor="admin-edit-dob">Date of birth</label>
+                <input
+                  id="admin-edit-dob"
+                  type="date"
+                  max={todayISO()}
+                  value={editForm.birthDate}
+                  onChange={(e) => setEditForm((f) => ({ ...f, birthDate: e.target.value }))}
+                />
+              </div>
+              <div className="field" style={{ flex: 1, minWidth: 140 }}>
+                <label htmlFor="admin-edit-gender">Gender</label>
+                <select
+                  id="admin-edit-gender"
+                  value={editForm.gender}
+                  onChange={(e) => setEditForm((f) => ({ ...f, gender: e.target.value }))}
+                >
+                  <option value="">Not set</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+              <div className="field" style={{ flex: 1, minWidth: 180 }}>
+                <label htmlFor="admin-edit-phone">
+                  Phone {editing.isDependent ? '(optional — gives own login)' : ''}
+                </label>
+                <input
+                  id="admin-edit-phone"
+                  type="tel"
+                  placeholder="e.g. 012-345 6789"
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
+                />
+              </div>
+              <div className="field" style={{ flex: 1, minWidth: 180 }}>
+                <label htmlFor="admin-edit-guardian">
+                  Parent / guardian phone {editing.guardianName ? `(${editing.guardianName})` : '(optional)'}
+                </label>
+                <input
+                  id="admin-edit-guardian"
+                  type="tel"
+                  placeholder="Leave blank if none"
+                  value={editForm.guardianPhone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, guardianPhone: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="admin-edit-address">Address</label>
+              <AddressAutocomplete
+                id="admin-edit-address"
+                value={editForm.address}
+                onChange={(v) => setEditForm((f) => ({ ...f, address: v }))}
+                placeholder="e.g. No 12, Jalan Cerdik, Taman Universiti"
+              />
+            </div>
+
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn" style={{ flex: 1 }} type="submit" disabled={editBusy}>
+                {editBusy ? 'Saving…' : 'Save changes'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={cancelEdit}
+                disabled={editBusy}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {enrolling && (
+          <div className="card" ref={faceCardRef}>
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                {enrolling.hasFace ? 'Re-enroll' : 'Enroll'} face — {enrolling.fullName}
+              </h2>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={closeFaceEnroll}
+                disabled={faceBusy}
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              We store a mathematical face descriptor — not a photo.
+            </p>
+            {faceStatus && <div className="alert alert-info">{faceStatus}</div>}
+            <div className="face-enroll-grid">
+              <div>
+                <div className="camera-wrap">
+                  <video ref={videoRef} playsInline muted />
+                  {cameraOn && <div className="camera-overlay" />}
+                  {cameraOn && (
+                    <div className="camera-hint">{feedback || 'Center the face in the frame'}</div>
+                  )}
+                </div>
+                <div className="row" style={{ marginTop: 12, gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flex: 1 }}
+                    onClick={captureFace}
+                    disabled={!cameraOn || faceBusy}
+                  >
+                    {faceBusy ? 'Scanning…' : 'Capture & enroll'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={closeFaceEnroll}
+                    disabled={faceBusy}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              <FaceTips compact title="Face enrollment tips" />
+            </div>
+          </div>
+        )}
+
         <div className="card">
           <h2 className="card-title">Members ({users.length})</h2>
           <DataTable

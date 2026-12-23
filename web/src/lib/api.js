@@ -68,6 +68,9 @@ export const api = {
     request(`/users/${id}/guardian`, { method: 'PATCH', body: { guardianPhone } }),
   enrollMemberFace: (id, descriptor) =>
     request(`/users/${id}/face`, { method: 'POST', body: { descriptor } }),
+  adminUpdateUser: (id, payload) =>
+    request(`/users/${id}`, { method: 'PUT', body: payload }),
+  deleteUser: (id) => request(`/users/${id}`, { method: 'DELETE' }),
   setUserActive: (id, isActive) => request(`/users/${id}/active`, { method: 'PATCH', body: { isActive } }),
   setUserRole: (id, role) => request(`/users/${id}/role`, { method: 'PATCH', body: { role } }),
   generateLoginCode: (id) => request(`/users/${id}/login-code`, { method: 'POST' }),

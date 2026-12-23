@@ -884,7 +884,62 @@ paths:
                         - type: object
                           properties:
                             guardianName: { type: string, nullable: true }
+                            guardianPhone: { type: string, nullable: true }
+                            coGuardianName: { type: string, nullable: true }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/{id}:
+    put:
+      tags: [Users]
+      summary: Update a member's details
+      description: |
+        Admin only. Updates name, date of birth, gender, phone, address, and
+        optionally the guardian link (by phone, creating a placeholder parent
+        if unregistered).
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName]
+              properties:
+                fullName: { type: string, minLength: 2, maxLength: 120 }
+                birthDate: { type: string, format: date, nullable: true }
+                gender: { type: string, enum: [male, female], nullable: true }
+                address: { type: string, maxLength: 300, nullable: true }
+                phone: { type: string, maxLength: 20, nullable: true }
+                guardianPhone: { type: string, maxLength: 20, nullable: true }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  guardian: { $ref: '#/components/schemas/User', nullable: true }
+                  guardianCreated: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Phone number already in use }
+    delete:
+      tags: [Users]
+      summary: Permanently delete a member
+      description: |
+        Admin only. Deletes the member and their attendance, Quran, and merit
+        records. Blocked for the admin's own account and for guardians who still
+        have dependents linked.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { description: Deleted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Member still has dependents linked }
 
   /users/{id}/role:
     patch:
