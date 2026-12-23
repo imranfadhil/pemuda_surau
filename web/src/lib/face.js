@@ -267,14 +267,19 @@ export async function captureEnrollmentDescriptor(video, { shots = 5, onProgress
  * (e.g. a desktop with only a webcam) falls back gracefully instead of failing.
  */
 export async function startCamera(video, facingMode = 'user') {
+  const mode = typeof facingMode === 'string' ? facingMode : facingMode?.facingMode || 'user';
   const stream = await navigator.mediaDevices.getUserMedia({
     video: {
-      facingMode: { ideal: facingMode },
+      facingMode: { ideal: mode },
       width: { ideal: 640 },
       height: { ideal: 480 },
     },
     audio: false,
   });
+  if (!video) {
+    stopCamera(stream);
+    throw new Error('Camera view is not ready. Please try again.');
+  }
   video.srcObject = stream;
   await video.play();
   return stream;

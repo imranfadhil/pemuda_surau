@@ -145,12 +145,17 @@ export default function StaffRegisterMember({ onRegistered }) {
     setFaceStatus('Loading face models…');
     try {
       await loadModels();
+      // Ensure the <video> element has mounted after setEnrolling(member) even
+      // when loadModels() resolves immediately from cache.
+      if (!videoRef.current) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
       setFaceStatus('Opening rear camera…');
       // Use rear camera when enrolling someone else.
-      const stream = await startCamera(videoRef.current, { facingMode: 'environment' });
+      const stream = await startCamera(videoRef.current, 'environment');
       streamRef.current = stream;
       setCameraOn(true);
-      setFaceStatus('Ask them to look straight at the camera, then tap Capture.');
+      setFaceStatus(`Center ${member.fullName}’s face and tap Capture.`);
     } catch (err) {
       setError(err.message || 'Could not open camera.');
       setFaceStatus('');
@@ -170,14 +175,23 @@ export default function StaffRegisterMember({ onRegistered }) {
     if (!enrolling || !videoRef.current) return;
     setError('');
     setFaceBusy(true);
-    setFaceStatus('Capturing face… hold still.');
+    setFaceStatus('Starting — hold still…');
     try {
-      const descriptor = await captureEnrollmentDescriptor(videoRef.current, {
-        onProgress: (done, total) => setFaceStatus(`Capturing sample ${done}/${total}…`),
+      const result = await captureEnrollmentDescriptor(videoRef.current, {
+        shots: 5,
+        onProgress: (done, total) => setFaceStatus(`Hold still… ${done + 1} of ${total}`),
       });
+      if (!result) {
+        setFaceStatus('No face detected. Improve the lighting and centre the face, then try again.');
+        return;
+      }
       setFaceStatus('Saving face…');
-      await api.enrollMemberFace(enrolling.id, descriptor);
-      setNotice(`Face enrolled for ${enrolling.fullName}. Anyone with a phone can now check them in.`);
+      await api.enrollMemberFace(enrolling.id, result.descriptor);
+      setNotice(
+        result.clean >= 2
+          ? `Face enrolled for ${enrolling.fullName}. Anyone with a phone can now check them in.`
+          : `Face enrolled for ${enrolling.fullName}, but scan quality was low. Consider re-enrolling in better light.`,
+      );
       setCreatedMember(null);
       closeFaceCamera();
       onRegistered?.(enrolling);
